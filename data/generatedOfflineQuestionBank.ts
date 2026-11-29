@@ -1,0 +1,1 @@
+// AUTO-GENERATED. Do not edit manually.\nimport { Question, Subject } from '../types';\n\nexport const GENERATED_OFFLINE_QUESTIONS: Partial<Record<Subject, Question[]>> = {};\n
