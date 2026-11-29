@@ -28,6 +28,9 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Generate fresh offline questions
+        run: node scripts/generate-offline-questions.mjs
+
       - name: Typecheck
         run: npm run typecheck
 
