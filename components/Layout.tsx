@@ -24,6 +24,7 @@ import {
   NotebookPen,
   CheckCircle2,
   ChevronDown,
+  WifiOff,
 } from 'lucide-react';
 
 export const DashboardScrollContext = createContext<React.RefObject<HTMLElement | null> | null>(
@@ -47,6 +48,9 @@ export const Layout: React.FC = () => {
   const [upgradeReason, setUpgradeReason] = useState<string | undefined>(undefined);
   const [moreOpen, setMoreOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [isOffline, setIsOffline] = useState(
+    () => typeof navigator !== 'undefined' && !navigator.onLine
+  );
 
   const { scrollYProgress } = useScroll({
     container: mainRef,
@@ -73,6 +77,17 @@ export const Layout: React.FC = () => {
     setMoreOpen(false);
     setAccountOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     const handleOutsideClick = (ev: MouseEvent) => {
@@ -408,6 +423,20 @@ export const Layout: React.FC = () => {
             </div>
           </div>
         </header>
+
+        {isOffline && (
+          <div
+            role="status"
+            className="shrink-0 flex items-center justify-center gap-2 px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-950 text-xs font-medium"
+          >
+            <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>
+              {isHindi
+                ? 'ऑफलाइन मोड · सेव किए गए पेपर और नोट्स उपलब्ध हैं; AI सुविधाओं के लिए इंटरनेट चाहिए।'
+                : 'Offline mode · Saved papers and notes are available; AI features need internet.'}
+            </span>
+          </div>
+        )}
 
         {/* Main Content Area */}
         <main

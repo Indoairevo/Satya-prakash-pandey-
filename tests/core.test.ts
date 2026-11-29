@@ -15,6 +15,8 @@ import {
   buildVisualStudyCardSvg,
   FULFILLMENT_LOCK_TTL_MS,
 } from '../server/core/stateGuards';
+import { dbService } from '../services/dbService';
+import { ModelPaper } from '../types';
 
 test('safeStorage: scopes storage keys per UID and sanitizes unsafe characters', () => {
   const keyA = scopedStorageKey('edusphere_doubt_history', 'user-123');
@@ -42,6 +44,50 @@ test('safeStorage: safeJsonParse returns fallback on malformed JSON or failed va
     safeJsonParse('["a","b"]', [], (v): v is string[] => Array.isArray(v)),
     ['a', 'b']
   );
+});
+
+test('offline model papers and answer drafts persist per user', () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      },
+    },
+  });
+
+  const paper: ModelPaper = {
+    id: 'offline-paper-1',
+    subject: 'Mathematics',
+    level: 'Class 10',
+    board: 'CBSE',
+    totalMarks: 1,
+    sections: [],
+    createdAt: 1,
+  };
+
+  try {
+    dbService.setActiveUser('offline-student');
+    dbService.saveModelPaper(paper);
+    dbService.savePaperAnswers(paper.id, { q1: 'answer' });
+    assert.deepEqual(dbService.getSavedModelPapers(), [paper]);
+    assert.deepEqual(dbService.getPaperAnswers(paper.id), { q1: 'answer' });
+
+    dbService.setActiveUser('another-student');
+    assert.deepEqual(dbService.getSavedModelPapers(), []);
+    assert.deepEqual(dbService.getPaperAnswers(paper.id), {});
+  } finally {
+    dbService.setActiveUser(null);
+    if (previousWindow) {
+      Object.defineProperty(globalThis, 'window', previousWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
 });
 
 test('payment state machine: completed orders are skipped, active locks hold, stale crashed locks recover', () => {
