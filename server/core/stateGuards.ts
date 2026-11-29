@@ -58,6 +58,31 @@ export function computeNextSubscriptionExpiry(
   return baseTime + durationDays * 24 * 60 * 60 * 1000;
 }
 
+export function normalizeAdminSubscriptionGrant(
+  rawEmail: unknown,
+  rawPlan: unknown,
+  rawDurationDays: unknown
+): { email: string; plan: 'plus' | 'pro'; durationDays: 30 | 90 | 365 } | null {
+  const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+  const plan = typeof rawPlan === 'string' ? rawPlan.trim().toLowerCase() : '';
+  const durationDays = typeof rawDurationDays === 'number' ? rawDurationDays : Number.NaN;
+
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  if (plan !== 'plus' && plan !== 'pro') return null;
+  if (
+    !Number.isInteger(durationDays) ||
+    (durationDays !== 30 && durationDays !== 90 && durationDays !== 365)
+  ) {
+    return null;
+  }
+
+  return {
+    email,
+    plan,
+    durationDays,
+  };
+}
+
 /**
  * Atomic single-step check-and-increment for in-memory dev quota maps.
  */

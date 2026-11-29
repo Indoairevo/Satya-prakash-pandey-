@@ -14,6 +14,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import {
   canClaimOrderForFulfillment,
   computeNextSubscriptionExpiry,
+  normalizeAdminSubscriptionGrant,
   atomicConsumeInMemoryQuota,
   computeBoundedXpAward,
   buildVisualStudyCardSvg,
@@ -342,11 +343,27 @@ const subscriptionSchema = new mongoose.Schema({
   razorpayOrderId: { type: String },
   razorpayPaymentId: { type: String },
   appliedOrderIds: { type: [String], default: [] },
+  appliedGrantIds: { type: [String], default: [] },
   updatedAt: { type: Date, default: Date.now },
 });
 const SubscriptionModel: mongoose.Model<any> =
   (mongoose.models.Subscription as mongoose.Model<any>) ||
   mongoose.model('Subscription', subscriptionSchema);
+
+const subscriptionGrantSchema = new mongoose.Schema({
+  email: { type: String, required: true, unique: true, index: true },
+  grantId: { type: String, required: true },
+  plan: { type: String, enum: ['plus', 'pro'], required: true },
+  durationDays: { type: Number, required: true },
+  status: { type: String, enum: ['pending', 'applied'], default: 'pending' },
+  assignedBy: { type: String, required: true },
+  assignedAt: { type: Date, default: Date.now },
+  appliedUid: { type: String },
+  appliedAt: { type: Date },
+});
+const SubscriptionGrantModel = (
+  mongoose.models.SubscriptionGrant || mongoose.model('SubscriptionGrant', subscriptionGrantSchema)
+) as mongoose.Model<any>;
 
 const paymentOrderSchema = new mongoose.Schema({
   orderId: { type: String, required: true, unique: true, index: true },
@@ -486,6 +503,21 @@ interface DevLocalStoreState {
       razorpayOrderId?: string;
       razorpayPaymentId?: string;
       appliedOrderIds: string[];
+      appliedGrantIds?: string[];
+    }
+  >;
+  subscriptionGrants: Record<
+    string,
+    {
+      email: string;
+      grantId: string;
+      plan: 'plus' | 'pro';
+      durationDays: number;
+      status: 'pending' | 'applied';
+      assignedBy: string;
+      assignedAt: number;
+      appliedUid?: string;
+      appliedAt?: number;
     }
   >;
   orders: Record<
@@ -539,6 +571,7 @@ let devLocalStore: DevLocalStoreState = {
   usage: {},
   pdfUsage: {},
   subscriptions: {},
+  subscriptionGrants: {},
   orders: {},
   progress: {},
   documents: {},
@@ -553,6 +586,7 @@ if (!isProduction) {
           usage: parsed.usage || {},
           pdfUsage: parsed.pdfUsage || {},
           subscriptions: parsed.subscriptions || {},
+          subscriptionGrants: parsed.subscriptionGrants || {},
           orders: parsed.orders || {},
           progress: parsed.progress || {},
           documents: parsed.documents || {},
@@ -589,8 +623,100 @@ function getISTDateKey(): { dateKey: string; resetsAt: string } {
   };
 }
 
-async function getUserPlan(uid: string): Promise<{ plan: PlanTier; expiresAt: number }> {
+async function applyPendingSubscriptionGrant(uid: string, rawEmail: string): Promise<void> {
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return;
+
+  if (isMongoReady()) {
+    const grant = await SubscriptionGrantModel.findOne({ email, status: 'pending' }).lean();
+    if (!grant) return;
+
+    const grantId = String(grant.grantId);
+    const plan = grant.plan as 'plus' | 'pro';
+    const durationMs = Number(grant.durationDays) * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const alreadyApplied = { $in: [grantId, { $ifNull: ['$appliedGrantIds', []] }] };
+    const activeSamePlan = {
+      $and: [
+        { $eq: ['$plan', plan] },
+        { $gt: [{ $ifNull: ['$expiresAt', 0] }, now] },
+      ],
+    };
+
+    await SubscriptionModel.findOneAndUpdate(
+      { uid },
+      [
+        {
+          $set: {
+            uid: { $ifNull: ['$uid', uid] },
+            plan: { $cond: [alreadyApplied, '$plan', plan] },
+            expiresAt: {
+              $cond: [
+                alreadyApplied,
+                '$expiresAt',
+                {
+                  $add: [
+                    { $cond: [activeSamePlan, '$expiresAt', now] },
+                    durationMs,
+                  ],
+                },
+              ],
+            },
+            appliedGrantIds: {
+              $setUnion: [{ $ifNull: ['$appliedGrantIds', []] }, [grantId]],
+            },
+            updatedAt: { $cond: [alreadyApplied, '$updatedAt', new Date(now)] },
+          },
+        },
+      ],
+      { upsert: true, new: true }
+    );
+
+    const appliedSubscription = await SubscriptionModel.findOne(
+      { uid, appliedGrantIds: grantId },
+      { uid: 1 }
+    ).lean();
+    if (appliedSubscription) {
+      await SubscriptionGrantModel.updateOne(
+        { email, grantId, status: 'pending' },
+        { $set: { status: 'applied', appliedUid: uid, appliedAt: new Date() } }
+      );
+    }
+    return;
+  }
+
+  const grant = devLocalStore.subscriptionGrants[email];
+  if (!grant || grant.status !== 'pending') return;
+
+  const current = devLocalStore.subscriptions[uid] || {
+    plan: 'free' as PlanTier,
+    expiresAt: 0,
+    appliedOrderIds: [],
+    appliedGrantIds: [],
+  };
+  const appliedGrantIds = current.appliedGrantIds || [];
+  if (!appliedGrantIds.includes(grant.grantId)) {
+    current.expiresAt = computeNextSubscriptionExpiry(
+      current.plan,
+      current.expiresAt,
+      grant.plan,
+      grant.durationDays
+    );
+    current.plan = grant.plan;
+    current.appliedGrantIds = [...appliedGrantIds, grant.grantId];
+    devLocalStore.subscriptions[uid] = current;
+  }
+  grant.status = 'applied';
+  grant.appliedUid = uid;
+  grant.appliedAt = Date.now();
+  persistDevLocalStore();
+}
+
+async function getUserPlan(uid: string, verifiedEmail = ''): Promise<{ plan: PlanTier; expiresAt: number }> {
   assertProductionDatabase();
+  if (verifiedEmail) {
+    await applyPendingSubscriptionGrant(uid, verifiedEmail);
+  }
   const now = Date.now();
   if (isMongoReady()) {
     const sub = await SubscriptionModel.findOne({ uid: String(uid) }).lean();
@@ -1542,7 +1668,10 @@ const enforceDailyQuota = async (
   }
   try {
     const { dateKey, resetsAt } = getISTDateKey();
-    const { plan } = await getUserPlan(req.authUser.uid);
+    const { plan } = await getUserPlan(
+      req.authUser.uid,
+      req.authUser.email_verified ? req.authUser.email : ''
+    );
     req.userPlan = plan;
 
     if (req.authUser.isAdmin) {
@@ -1585,7 +1714,10 @@ const enforcePdfIndexQuota = async (
   }
   try {
     const { dateKey, resetsAt } = getISTDateKey();
-    const { plan } = await getUserPlan(req.authUser.uid);
+    const { plan } = await getUserPlan(
+      req.authUser.uid,
+      req.authUser.email_verified ? req.authUser.email : ''
+    );
     req.userPlan = plan;
 
     if (req.authUser.isAdmin) {
@@ -1623,7 +1755,7 @@ app.get('/api/auth/me', authenticateRequest, async (req: AuthenticatedRequest, r
   try {
     const uid = req.authUser!.uid;
     const [{ plan, expiresAt }, progress] = await Promise.all([
-      getUserPlan(uid),
+      getUserPlan(uid, req.authUser?.email_verified ? req.authUser.email : ''),
       getUserProgressRecord(uid),
     ]);
     return res.json({
@@ -1662,7 +1794,10 @@ app.get('/api/usage/me', authenticateRequest, async (req: AuthenticatedRequest, 
   try {
     const uid = req.authUser!.uid;
     const isAdmin = Boolean(req.authUser?.isAdmin);
-    const { plan, expiresAt } = await getUserPlan(uid);
+    const { plan, expiresAt } = await getUserPlan(
+      uid,
+      req.authUser?.email_verified ? req.authUser.email : ''
+    );
     const { dateKey, resetsAt } = getISTDateKey();
     const { aiCount: used, pdfIndexCount: pdfIndexUsed } = await getDailyUsageCounts(uid, dateKey);
     const limit = isAdmin ? 999999 : PLAN_CATALOG[plan].dailyLimit;
@@ -2640,6 +2775,66 @@ app.get('/api/admin/users', adminRateLimiter, authenticateRequest, requireAdmin,
     return res.status(500).json({ error: 'Failed to load users.' });
   }
 });
+
+app.post(
+  '/api/admin/subscriptions/grant',
+  adminRateLimiter,
+  authenticateRequest,
+  requireAdmin,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+    const normalizedGrant = normalizeAdminSubscriptionGrant(
+      req.body?.email,
+      req.body?.planId,
+      req.body?.durationDays
+    );
+    if (!normalizedGrant) {
+      return res.status(400).json({
+        error: 'Enter a valid email, choose Plus or Pro, and select 30, 90, or 365 days.',
+      });
+    }
+    const { email, plan, durationDays } = normalizedGrant;
+      const grant = {
+        email,
+        grantId: crypto.randomUUID(),
+        plan,
+        durationDays,
+        status: 'pending' as const,
+        assignedBy: req.authUser!.uid,
+        assignedAt: new Date(),
+      };
+
+      if (isMongoReady()) {
+        await SubscriptionGrantModel.findOneAndUpdate(
+          { email },
+          {
+            $set: grant,
+            $unset: { appliedUid: 1, appliedAt: 1 },
+          },
+          { upsert: true, new: true, runValidators: true }
+        );
+      } else {
+        devLocalStore.subscriptionGrants[email] = {
+          ...grant,
+          assignedAt: grant.assignedAt.getTime(),
+        };
+        persistDevLocalStore();
+      }
+
+      return res.json({
+        granted: true,
+        email,
+        plan,
+        durationDays,
+        status: 'pending',
+        message: 'The subscription will activate automatically when this verified email signs in.',
+      });
+    } catch (error: any) {
+      console.error('[Admin Subscription Grant] Error:', error?.message || error);
+      return res.status(503).json({ error: 'Could not save this subscription grant. Please retry.' });
+    }
+  }
+);
 
 app.post('/api/admin/users/:id/xp', adminRateLimiter, authenticateRequest, requireAdmin, async (req, res) => {
   try {
