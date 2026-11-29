@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" width="1200" height="840">
+  <rect width="1200" height="840" fill="#f5f5f7"/>
+  <rect x="32" y="32" width="1136" height="776" rx="28" fill="#ffffff" stroke="#e4e4e7" stroke-width="2"/>
+  <rect x="32" y="32" width="1136" height="106" rx="28" fill="#09090b"/>
+  <rect x="32" y="100" width="1136" height="38" fill="#09090b"/>
+  <text x="72" y="84" font-family="system-ui, sans-serif" font-size="30" font-weight="700" fill="#ffffff">NCERT Chemistry — Periodic Trends &amp; Named Reactions</text>
+  <text x="72" y="118" font-family="system-ui, sans-serif" font-size="16" fill="#a1a1aa">Class 10–12 Board · NEET · JEE Offline Reference Poster · EduSphere AI</text>
+
+  <!-- Periodic Trends Box -->
+  <rect x="64" y="168" width="520" height="290" rx="18" fill="#fafafa" stroke="#e4e4e7" stroke-width="1.5"/>
+  <text x="88" y="206" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#09090b">01. Modern Periodic Table Trends</text>
+  <line x1="88" y1="220" x2="560" y2="220" stroke="#e4e4e7" stroke-width="1"/>
+  <text x="88" y="252" font-family="system-ui, sans-serif" font-size="15" font-weight="600" fill="#18181b">Across a Period (Left → Right):</text>
+  <text x="104" y="278" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• Atomic Radius DECREASES (higher nuclear charge Z_eff)</text>
+  <text x="104" y="302" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• Ionization Enthalpy &amp; Electronegativity INCREASE</text>
+  <text x="104" y="326" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• Non-metallic character INCREASES (F = most electronegative)</text>
+  <text x="88" y="366" font-family="system-ui, sans-serif" font-size="15" font-weight="600" fill="#18181b">Down a Group (Top → Bottom):</text>
+  <text x="104" y="392" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• Atomic Radius INCREASES (new electron shells added)</text>
+  <text x="104" y="416" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• Ionization Energy DECREASES | Metallic character INCREASES</text>
+  <text x="104" y="440" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• Exception: Electron Gain Enthalpy Cl &gt; F &gt; Br &gt; I</text>
+
+  <!-- pH & Acids Box -->
+  <rect x="616" y="168" width="520" height="290" rx="18" fill="#fafafa" stroke="#e4e4e7" stroke-width="1.5"/>
+  <text x="640" y="206" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#09090b">02. Important Board Formulas &amp; Salts</text>
+  <line x1="640" y1="220" x2="1112" y2="220" stroke="#e4e4e7" stroke-width="1"/>
+  <text x="640" y="252" font-family="system-ui, sans-serif" font-size="14" fill="#18181b">• Bleaching Powder: Ca(OH)₂ + Cl₂ → CaOCl₂ + H₂O</text>
+  <text x="640" y="282" font-family="system-ui, sans-serif" font-size="14" fill="#18181b">• Baking Soda: NaHCO₃ (Thermal decomp → Na₂CO₃ + CO₂ + H₂O)</text>
+  <text x="640" y="312" font-family="system-ui, sans-serif" font-size="14" fill="#18181b">• Washing Soda: Na₂CO₃ · 10H₂O (removes permanent hardness)</text>
+  <text x="640" y="342" font-family="system-ui, sans-serif" font-size="14" fill="#18181b">• Plaster of Paris: CaSO₄ · ½H₂O (from Gypsum at 373 K)</text>
+  <text x="640" y="376" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#18181b">Physical Chemistry Essentials:</text>
+  <text x="640" y="402" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• Ideal Gas: PV = nRT  |  Nernst: E = E° − (0.0591/n) log Q</text>
+  <text x="640" y="428" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• First Order Kinetics: k = (2.303 / t) log([R]₀ / [R]),  t½ = 0.693 / k</text>
+
+  <!-- Organic Named Reactions -->
+  <rect x="64" y="484" width="1072" height="292" rx="18" fill="#09090b"/>
+  <text x="92" y="524" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#ffffff">03. Must-Know Organic Chemistry Named Reactions (Class 12 · NEET · JEE)</text>
+  <line x1="92" y1="538" x2="1108" y2="538" stroke="#27272a" stroke-width="1"/>
+  <text x="92" y="572" font-family="system-ui, sans-serif" font-size="15" fill="#e4e4e7">1. Wurtz Reaction:  2R–X + 2Na  —(Dry Ether)→  R–R + 2NaX  (Even-carbon alkanes)</text>
+  <text x="92" y="606" font-family="system-ui, sans-serif" font-size="15" fill="#e4e4e7">2. Aldol Condensation:  Aldehyde/Ketone (with α-H) + dil. NaOH → β-hydroxy carbonyl → α,β-unsaturated</text>
+  <text x="92" y="640" font-family="system-ui, sans-serif" font-size="15" fill="#e4e4e7">3. Cannizzaro Reaction:  Aldehyde (NO α-H: HCHO, PhCHO) + conc. NaOH → Alcohol + Carboxylate Salt</text>
+  <text x="92" y="674" font-family="system-ui, sans-serif" font-size="15" fill="#e4e4e7">4. Reimer–Tiemann:  Phenol + CHCl₃ + aq. NaOH → Salicylaldehyde (o-hydroxybenzaldehyde)</text>
+  <text x="92" y="708" font-family="system-ui, sans-serif" font-size="15" fill="#e4e4e7">5. Sandmeyer:  ArN₂⁺Cl⁻ + CuCl/HCl → Ar–Cl + N₂  |  Gabriel Phthalimide → Pure 1° Aliphatic Amine</text>
+  <text x="92" y="746" font-family="system-ui, sans-serif" font-size="14" fill="#a1a1aa">Memory Mnemonic (Reactivity Series): K Na Ca Mg Al Zn Fe Pb [H] Cu Hg Ag Au — "Kedar Nath Ka Mali Aloo Zara Feeke Pakata Hai"</text>
+</svg>

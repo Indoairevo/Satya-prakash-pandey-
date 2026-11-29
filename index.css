@@ -264,3 +264,39 @@ body {
     animation: none !important;
   }
 }
+
+/* Clean A4 Print-to-PDF support for Notes, Model Papers & Evaluation Reports */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  [data-no-pdf="true"],
+  .print\:hidden {
+    display: none !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  main,
+  section,
+  article {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+}
+

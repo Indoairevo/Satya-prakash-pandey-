@@ -5,6 +5,8 @@ import { useAppContext } from '../App';
 import { logoutUser } from '../services/authService';
 import { fetchUsageStatus, PaidPlanId, UsageStatus } from '../services/paymentService';
 import { UpgradeModal } from './UpgradeModal';
+import { BackgroundJobsPill } from './BackgroundJobsPill';
+import { PWAInstallButton, OfflineIndicator } from './PWAControls';
 import {
   ArrowLeft,
   LogOut,
@@ -198,7 +200,7 @@ export const Layout: React.FC = () => {
         )}
 
         {/* Unified Minimal Top Header — Uncrowded on Tablet & Desktop */}
-        <header className="sticky top-0 z-50 bg-paper/90 backdrop-blur-xl border-b border-black/[0.08] shrink-0">
+        <header className="print:hidden sticky top-0 z-50 bg-paper/90 backdrop-blur-xl border-b border-black/[0.08] shrink-0">
           <div className="container-site h-14 sm:h-16 flex justify-between items-center gap-3">
             {/* Left: Back + Brand */}
             <div className="flex items-center gap-2.5 min-w-0">
@@ -269,8 +271,11 @@ export const Layout: React.FC = () => {
               })}
             </nav>
 
-            {/* Right: Compact Language Switch + Quota + Consolidated Account Dropdown */}
+            {/* Right: Compact Language Switch + PWA Install + Quota + Consolidated Account Dropdown */}
             <div className="flex items-center gap-2 shrink-0">
+              <div className="hidden md:block">
+                <PWAInstallButton language={language} compact />
+              </div>
               {/* Compact Quota indicator on >= md */}
               {usage && !usage.isAdmin && (
                 <button
@@ -408,6 +413,8 @@ export const Layout: React.FC = () => {
                       </button>
                     )}
 
+                    <PWAInstallButton language={language} />
+
                     <button
                       type="button"
                       role="menuitem"
@@ -459,7 +466,7 @@ export const Layout: React.FC = () => {
         {/* Mobile & Tablet Bottom Navigation Bar (< xl) */}
         <nav
           aria-label={isHindi ? 'प्राथमिक नेविगेशन' : 'Primary Navigation'}
-          className="xl:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl border-t border-black/[0.08] px-2 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))]"
+          className="print:hidden xl:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl border-t border-black/[0.08] px-2 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))]"
         >
           <div className="grid grid-cols-5 gap-1 max-w-xl mx-auto">
             <NavLink
@@ -600,6 +607,9 @@ export const Layout: React.FC = () => {
             loadUsage();
           }}
         />
+
+        <BackgroundJobsPill language={language} />
+        <OfflineIndicator language={language} />
       </div>
     </DashboardScrollContext.Provider>
   );

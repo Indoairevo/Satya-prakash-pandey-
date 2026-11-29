@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" width="1200" height="840">
+  <rect width="1200" height="840" fill="#f5f5f7"/>
+  <rect x="32" y="32" width="1136" height="776" rx="28" fill="#ffffff" stroke="#e4e4e7" stroke-width="2"/>
+  <rect x="32" y="32" width="1136" height="106" rx="28" fill="#09090b"/>
+  <rect x="32" y="100" width="1136" height="38" fill="#09090b"/>
+  <text x="72" y="84" font-family="system-ui, sans-serif" font-size="30" font-weight="700" fill="#ffffff">NCERT Biology — Life Processes, Genetics &amp; Cell Map</text>
+  <text x="72" y="118" font-family="system-ui, sans-serif" font-size="16" fill="#a1a1aa">Class 10–12 Board · NEET High-Yield Offline Sheet · EduSphere AI</text>
+
+  <!-- Double Circulation Flow -->
+  <rect x="64" y="168" width="520" height="270" rx="18" fill="#fafafa" stroke="#e4e4e7" stroke-width="1.5"/>
+  <text x="88" y="204" font-family="system-ui, sans-serif" font-size="19" font-weight="700" fill="#09090b">01. Human Double Circulation Pathway</text>
+  <text x="88" y="242" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#18181b">Pulmonary Circuit (Deoxygenated):</text>
+  <text x="88" y="268" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">Body → Vena Cava → Right Atrium → Right Ventricle → Pulmonary Artery → Lungs</text>
+  <text x="88" y="310" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#18181b">Systemic Circuit (Oxygenated):</text>
+  <text x="88" y="336" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">Lungs → Pulmonary Vein → Left Atrium → Left Ventricle → Aorta → Body</text>
+  <text x="88" y="384" font-family="system-ui, sans-serif" font-size="14" fill="#52525b">Tip: Left Ventricle has the thickest muscular wall to pump blood to entire body.</text>
+  <text x="88" y="410" font-family="system-ui, sans-serif" font-size="14" fill="#52525b">Normal Blood Pressure: 120/80 mmHg  |  Pacemaker: SA Node</text>
+
+  <!-- Photosynthesis & Respiration -->
+  <rect x="616" y="168" width="520" height="270" rx="18" fill="#fafafa" stroke="#e4e4e7" stroke-width="1.5"/>
+  <text x="640" y="204" font-family="system-ui, sans-serif" font-size="19" font-weight="700" fill="#09090b">02. Photosynthesis &amp; Cellular Respiration</text>
+  <text x="640" y="242" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#18181b">Photosynthesis (Chloroplast):</text>
+  <text x="640" y="268" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">6CO₂ + 12H₂O —(Light, Chlorophyll)→ C₆H₁₂O₆ + 6O₂ + 6H₂O</text>
+  <text x="640" y="294" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">Light Rxn: Grana (Thylakoids)  |  Calvin Cycle (C₃): Stroma (RuBisCO)</text>
+  <text x="640" y="334" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#18181b">Cellular Respiration (38 / 36 ATP Aerobic):</text>
+  <text x="640" y="360" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• Glycolysis (Cytoplasm): Glucose (6C) → 2 Pyruvate (3C)</text>
+  <text x="640" y="386" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• Krebs Cycle &amp; ETS (Mitochondria): CO₂ + H₂O + Energy</text>
+  <text x="640" y="412" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">• Anaerobic: Yeast → Ethanol + CO₂  |  Muscle cramps → Lactic Acid</text>
+
+  <!-- Genetics & Molecular Bio -->
+  <rect x="64" y="466" width="1072" height="310" rx="18" fill="#09090b"/>
+  <text x="92" y="506" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#ffffff">03. Mendel’s Genetics, Cell Division &amp; Central Dogma (NEET Gold)</text>
+  <line x1="92" y1="520" x2="1108" y2="520" stroke="#27272a" stroke-width="1"/>
+  <text x="92" y="556" font-family="system-ui, sans-serif" font-size="15" fill="#e4e4e7">• Monohybrid Cross F₂: Phenotype 3 : 1  |  Genotype 1 : 2 : 1  (Test Cross = 1 : 1)</text>
+  <text x="92" y="590" font-family="system-ui, sans-serif" font-size="15" fill="#e4e4e7">• Dihybrid Cross F₂: Phenotype 9 : 3 : 3 : 1  |  Incomplete Dominance (Snapdragon): 1 : 2 : 1</text>
+  <text x="92" y="624" font-family="system-ui, sans-serif" font-size="15" fill="#e4e4e7">• Prophase I Sub-stages Mnemonic: "Lata Zara Pani De Do" → Leptotene, Zygotene, Pachytene (Crossing Over), Diplotene, Diakinesis</text>
+  <text x="92" y="658" font-family="system-ui, sans-serif" font-size="15" fill="#e4e4e7">• Central Dogma:  DNA —(Replication)→ DNA —(Transcription)→ mRNA —(Translation)→ Protein</text>
+  <text x="92" y="692" font-family="system-ui, sans-serif" font-size="15" fill="#e4e4e7">• Start Codon: AUG (Methionine)   |   Stop Codons: UAA, UAG, UGA   |   Chargaff’s Rule: A = T, G = C</text>
+  <text x="92" y="734" font-family="system-ui, sans-serif" font-size="14" fill="#a1a1aa">Precached 100% Offline in EduSphere AI PWA — revise anytime without internet.</text>
+</svg>

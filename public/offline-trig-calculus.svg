@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" width="1200" height="840">
+  <rect width="1200" height="840" fill="#f5f5f7"/>
+  <rect x="32" y="32" width="1136" height="776" rx="28" fill="#ffffff" stroke="#e4e4e7" stroke-width="2"/>
+  <rect x="32" y="32" width="1136" height="106" rx="28" fill="#09090b"/>
+  <rect x="32" y="100" width="1136" height="38" fill="#09090b"/>
+  <text x="72" y="84" font-family="system-ui, sans-serif" font-size="30" font-weight="700" fill="#ffffff">NCERT Mathematics — Trigonometry, Algebra &amp; Calculus</text>
+  <text x="72" y="118" font-family="system-ui, sans-serif" font-size="16" fill="#a1a1aa">Class 9–12 Board · JEE · NDA Offline Formula Reference · EduSphere AI</text>
+
+  <!-- Trig Angle Table -->
+  <rect x="64" y="168" width="540" height="270" rx="18" fill="#fafafa" stroke="#e4e4e7" stroke-width="1.5"/>
+  <text x="88" y="204" font-family="system-ui, sans-serif" font-size="19" font-weight="700" fill="#09090b">01. Standard Trigonometric Angles</text>
+  <text x="88" y="242" font-family="monospace" font-size="14" font-weight="700" fill="#18181b">θ      |  0°   |   30°   |   45°   |   60°   |  90°</text>
+  <line x1="88" y1="252" x2="576" y2="252" stroke="#d4d4d8" stroke-width="1"/>
+  <text x="88" y="280" font-family="monospace" font-size="14" fill="#27272a">sin θ  |  0    |   1/2   |  1/√2   |  √3/2   |  1</text>
+  <text x="88" y="310" font-family="monospace" font-size="14" fill="#27272a">cos θ  |  1    |  √3/2   |  1/√2   |   1/2   |  0</text>
+  <text x="88" y="340" font-family="monospace" font-size="14" fill="#27272a">tan θ  |  0    |  1/√3   |    1    |   √3    |  ∞</text>
+  <line x1="88" y1="360" x2="576" y2="360" stroke="#e4e4e7" stroke-width="1"/>
+  <text x="88" y="388" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">sin²θ + cos²θ = 1  |  1 + tan²θ = sec²θ  |  1 + cot²θ = csc²θ</text>
+  <text x="88" y="416" font-family="system-ui, sans-serif" font-size="14" fill="#3f3f46">sin(2A) = 2 sinA cosA  |  cos(2A) = cos²A − sin²A = 2cos²A − 1</text>
+
+  <!-- Algebra & Mensuration -->
+  <rect x="632" y="168" width="504" height="270" rx="18" fill="#fafafa" stroke="#e4e4e7" stroke-width="1.5"/>
+  <text x="656" y="204" font-family="system-ui, sans-serif" font-size="19" font-weight="700" fill="#09090b">02. Algebra, AP &amp; Coordinate Geometry</text>
+  <text x="656" y="242" font-family="system-ui, sans-serif" font-size="14" fill="#18181b">• Quadratic Roots: x = [−b ± √(b² − 4ac)] / 2a  (D = b² − 4ac)</text>
+  <text x="656" y="272" font-family="system-ui, sans-serif" font-size="14" fill="#18181b">• A.P. nth term: aₙ = a + (n−1)d  |  Sₙ = (n/2)[2a + (n−1)d]</text>
+  <text x="656" y="302" font-family="system-ui, sans-serif" font-size="14" fill="#18181b">• Distance: d = √[(x₂−x₁)² + (y₂−y₁)²]</text>
+  <text x="656" y="332" font-family="system-ui, sans-serif" font-size="14" fill="#18181b">• Section Formula: [(m₁x₂+m₂x₁)/(m₁+m₂), (m₁y₂+m₂y₁)/(m₁+m₂)]</text>
+  <text x="656" y="362" font-family="system-ui, sans-serif" font-size="14" fill="#18181b">• Sphere: V = (4/3)πr³, CSA = 4πr²  |  Cone: V = (1/3)πr²h, l = √(r²+h²)</text>
+  <text x="656" y="392" font-family="system-ui, sans-serif" font-size="14" fill="#18181b">• Cylinder: V = πr²h, TSA = 2πr(r + h)</text>
+
+  <!-- Calculus Block -->
+  <rect x="64" y="466" width="1072" height="310" rx="18" fill="#09090b"/>
+  <text x="92" y="506" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#ffffff">03. Class 12 &amp; JEE Calculus Essentials (Derivatives &amp; Integrals)</text>
+  <line x1="92" y1="520" x2="1108" y2="520" stroke="#27272a" stroke-width="1"/>
+  <text x="92" y="556" font-family="monospace" font-size="15" fill="#e4e4e7">d/dx (xⁿ) = n·xⁿ⁻¹            |  ∫ xⁿ dx = xⁿ⁺¹/(n+1) + C  (n ≠ −1)</text>
+  <text x="92" y="590" font-family="monospace" font-size="15" fill="#e4e4e7">d/dx (sin x) = cos x          |  ∫ sin x dx = −cos x + C</text>
+  <text x="92" y="624" font-family="monospace" font-size="15" fill="#e4e4e7">d/dx (cos x) = −sin x         |  ∫ cos x dx = sin x + C</text>
+  <text x="92" y="658" font-family="monospace" font-size="15" fill="#e4e4e7">d/dx (eˣ) = eˣ                |  ∫ (1/x) dx = ln|x| + C</text>
+  <text x="92" y="692" font-family="monospace" font-size="15" fill="#e4e4e7">d/dx (tan x) = sec²x          |  ∫ 1/(1+x²) dx = tan⁻¹(x) + C</text>
+  <text x="92" y="732" font-family="system-ui, sans-serif" font-size="14" fill="#a1a1aa">King’s Property (Definite Integrals):  ∫₀ᵃ f(x) dx = ∫₀ᵃ f(a − x) dx   |   Integration by Parts: ILATE Rule (Inverse, Log, Algebraic, Trig, Exp)</text>
+</svg>

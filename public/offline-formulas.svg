@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" width="1200" height="840">
+  <rect width="1200" height="840" fill="#f5f5f7" />
+  <rect x="40" y="36" width="1120" height="104" rx="24" fill="#09090b" />
+  <text x="80" y="84" fill="#ffffff" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="30" font-weight="700">EduSphere AI — Offline NCERT Quick Formula Sheet</text>
+  <text x="80" y="116" fill="#a1a1a6" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="16">Class 9–12 Board · CBSE · UP Board · JEE / NEET Foundation · Cached Offline Reference</text>
+
+  <!-- Physics Card -->
+  <rect x="40" y="164" width="544" height="304" rx="24" fill="#ffffff" stroke="#d9d9df" stroke-width="1.5" />
+  <text x="72" y="208" fill="#09090b" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="22" font-weight="700">01. Physics (भौतिक विज्ञान)</text>
+  <line x1="72" y1="224" x2="552" y2="224" stroke="#e4e4e7" stroke-width="1" />
+  <text x="72" y="260" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Ohm's Law:  V = I · R   |   P = V·I = I²R = V²/R</text>
+  <text x="72" y="294" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Mirror:  1/f = 1/v + 1/u   |   m = -v/u</text>
+  <text x="72" y="328" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Lens:  1/f = 1/v - 1/u   |   P(D) = 1/f(m)</text>
+  <text x="72" y="362" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Coulomb:  F = k·q₁q₂ / r²   (k = 9×10⁹ N·m²/C²)</text>
+  <text x="72" y="396" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Gauss Law:  Φ = ∮ E · dA = q_enc / ε₀</text>
+  <text x="72" y="430" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Kinematics:  v = u + at  |  s = ut + ½at²  |  v² - u² = 2as</text>
+
+  <!-- Mathematics Card -->
+  <rect x="616" y="164" width="544" height="304" rx="24" fill="#ffffff" stroke="#d9d9df" stroke-width="1.5" />
+  <text x="648" y="208" fill="#09090b" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="22" font-weight="700">02. Mathematics (गणित)</text>
+  <line x1="648" y1="224" x2="1128" y2="224" stroke="#e4e4e7" stroke-width="1" />
+  <text x="648" y="260" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Quadratic:  x = (-b ± √(b² - 4ac)) / 2a</text>
+  <text x="648" y="294" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">AP Sum:  Sₙ = (n/2)[2a + (n-1)d]  |  aₙ = a + (n-1)d</text>
+  <text x="648" y="328" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Trigonometry:  sin²θ + cos²θ = 1  |  1 + tan²θ = sec²θ</text>
+  <text x="648" y="362" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Distance:  d = √((x₂-x₁)² + (y₂-y₁)²)</text>
+  <text x="648" y="396" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Derivative:  d/dx(xⁿ) = n·xⁿ⁻¹  |  ∫ xⁿ dx = xⁿ⁺¹/(n+1)</text>
+  <text x="648" y="430" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Bayes:  P(A|B) = P(B|A)·P(A) / P(B)</text>
+
+  <!-- Chemistry Card -->
+  <rect x="40" y="492" width="544" height="304" rx="24" fill="#ffffff" stroke="#d9d9df" stroke-width="1.5" />
+  <text x="72" y="536" fill="#09090b" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="22" font-weight="700">03. Chemistry (रसायन विज्ञान)</text>
+  <line x1="72" y1="552" x2="552" y2="552" stroke="#e4e4e7" stroke-width="1" />
+  <text x="72" y="588" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Ideal Gas:  PV = nRT   (R = 8.314 J/mol·K)</text>
+  <text x="72" y="622" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">pH Scale:  pH = -log₁₀[H⁺]   |   pH + pOH = 14</text>
+  <text x="72" y="656" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Molarity:  M = moles / V(L)  |  Molality: m = moles / kg</text>
+  <text x="72" y="690" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Nernst:  E = E° - (0.0591/n) log₁₀ Q   (at 298 K)</text>
+  <text x="72" y="724" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">First Order:  k = (2.303/t) log([A]₀/[A]) | t½ = 0.693/k</text>
+  <text x="72" y="758" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Raoult's Law:  P_total = P°ₐXₐ + P°_b X_b</text>
+
+  <!-- Biology Card -->
+  <rect x="616" y="492" width="544" height="304" rx="24" fill="#ffffff" stroke="#d9d9df" stroke-width="1.5" />
+  <text x="648" y="536" fill="#09090b" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="22" font-weight="700">04. Biology (जीव विज्ञान)</text>
+  <line x1="648" y1="552" x2="1128" y2="552" stroke="#e4e4e7" stroke-width="1" />
+  <text x="648" y="588" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Photosynthesis:  6CO₂ + 12H₂O → C₆H₁₂O₆ + 6O₂ + 6H₂O</text>
+  <text x="648" y="622" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Respiration:  C₆H₁₂O₆ + 6O₂ → 6CO₂ + 6H₂O + 38 ATP</text>
+  <text x="648" y="656" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Mendel Ratios:  Monohybrid 3:1  |  Dihybrid 9:3:3:1</text>
+  <text x="648" y="690" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">DNA Base Pairing:  A = T (2 H-bonds)  |  G ≡ C (3 H-bonds)</text>
+  <text x="648" y="724" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Hardy-Weinberg:  p² + 2pq + q² = 1  |  p + q = 1</text>
+  <text x="648" y="758" fill="#18181b" font-family="JetBrains Mono, monospace" font-size="16">Cardiac Output:  CO = Stroke Volume × Heart Rate</text>
+</svg>

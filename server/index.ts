@@ -247,7 +247,7 @@ function sanitizeGenerationConfig(rawConfig: any, model: string): Record<string,
     clean.responseSchema = rawConfig.responseSchema;
   }
   if (typeof rawConfig.maxOutputTokens === 'number' && rawConfig.maxOutputTokens > 0) {
-    clean.maxOutputTokens = Math.min(8192, Math.floor(rawConfig.maxOutputTokens));
+    clean.maxOutputTokens = Math.min(16384, Math.floor(rawConfig.maxOutputTokens));
   }
   if (Array.isArray(rawConfig.tools)) {
     clean.tools = rawConfig.tools;
@@ -442,6 +442,170 @@ answerFeedbackSchema.index({ uid: 1, messageId: 1 }, { unique: true });
 const AnswerFeedbackModel: mongoose.Model<any> =
   (mongoose.models.AnswerFeedback as mongoose.Model<any>) ||
   mongoose.model('AnswerFeedback', answerFeedbackSchema);
+
+const coachingRequestSchema = new mongoose.Schema({
+  requestId: { type: String, required: true, unique: true, index: true },
+  contactName: { type: String, required: true },
+  instituteName: { type: String, required: true },
+  phone: { type: String, required: true },
+  email: { type: String, required: true },
+  city: { type: String, required: true },
+  studentCount: { type: String, enum: ['<50', '50-150', '150-500', '500+'], required: true },
+  targetTrack: {
+    type: String,
+    enum: ['Class 9-10 Board', 'Class 11-12 Board', 'JEE / NEET Foundation', 'All Tracks'],
+    required: true,
+  },
+  notes: { type: String, default: '' },
+  status: { type: String, enum: ['new', 'contacted', 'approved'], default: 'new', index: true },
+  createdAt: { type: Date, default: Date.now, index: true },
+});
+const CoachingRequestModel: mongoose.Model<any> =
+  (mongoose.models.CoachingRequest as mongoose.Model<any>) ||
+  mongoose.model('CoachingRequest', coachingRequestSchema);
+
+interface StoredCoachingRequest {
+  requestId: string;
+  contactName: string;
+  instituteName: string;
+  phone: string;
+  email: string;
+  city: string;
+  studentCount: '<50' | '50-150' | '150-500' | '500+';
+  targetTrack: 'Class 9-10 Board' | 'Class 11-12 Board' | 'JEE / NEET Foundation' | 'All Tracks';
+  notes: string;
+  status: 'new' | 'contacted' | 'approved';
+  createdAt: string;
+}
+
+const DEV_COACHING_STORE_PATH = '/tmp/edusphere_coaching_requests.json';
+
+function loadDevCoachingRequests(): StoredCoachingRequest[] {
+  try {
+    if (fs.existsSync(DEV_COACHING_STORE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(DEV_COACHING_STORE_PATH, 'utf8'));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore corrupt local dev store
+  }
+  return [];
+}
+
+function saveDevCoachingRequests(list: StoredCoachingRequest[]): void {
+  try {
+    fs.writeFileSync(DEV_COACHING_STORE_PATH, JSON.stringify(list, null, 2), 'utf8');
+  } catch {
+    // ignore local write failures in restricted environments
+  }
+}
+
+const backgroundJobSchema = new mongoose.Schema({
+  jobId: { type: String, required: true, unique: true, index: true },
+  userId: { type: String, required: true, index: true },
+  feature: {
+    type: String,
+    enum: ['paper', 'notes', 'flashcards', 'plan', 'quiz', 'questions'],
+    required: true,
+    index: true,
+  },
+  title: { type: String, required: true },
+  subtitle: { type: String, default: '' },
+  meta: { type: mongoose.Schema.Types.Mixed, default: {} },
+  status: {
+    type: String,
+    enum: ['queued', 'running', 'completed', 'failed'],
+    default: 'running',
+    index: true,
+  },
+  progress: { type: Number, default: 10 },
+  resultText: { type: String, default: '' },
+  error: { type: String, default: '' },
+  createdAt: { type: Number, default: () => Date.now(), index: true },
+  updatedAt: { type: Number, default: () => Date.now() },
+  completedAt: { type: Number, default: 0 },
+});
+backgroundJobSchema.index({ userId: 1, createdAt: -1 });
+const BackgroundJobModel: mongoose.Model<any> =
+  (mongoose.models.BackgroundJob as mongoose.Model<any>) ||
+  mongoose.model('BackgroundJob', backgroundJobSchema);
+
+interface StoredBackgroundJob {
+  jobId: string;
+  userId: string;
+  feature: 'paper' | 'notes' | 'flashcards' | 'plan' | 'quiz' | 'questions';
+  title: string;
+  subtitle: string;
+  meta: Record<string, any>;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  progress: number;
+  resultText?: string;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+  completedAt?: number;
+}
+
+const DEV_BG_JOBS_PATH = '/tmp/edusphere_bg_jobs.json';
+
+function loadDevBgJobs(): StoredBackgroundJob[] {
+  try {
+    if (fs.existsSync(DEV_BG_JOBS_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(DEV_BG_JOBS_PATH, 'utf8'));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore corrupt dev file
+  }
+  return [];
+}
+
+function saveDevBgJobs(jobs: StoredBackgroundJob[]): void {
+  try {
+    fs.writeFileSync(DEV_BG_JOBS_PATH, JSON.stringify(jobs.slice(0, 150), null, 2), 'utf8');
+  } catch {
+    // ignore local write failures
+  }
+}
+
+async function upsertBgJob(job: StoredBackgroundJob): Promise<void> {
+  if (mongoose.connection.readyState === 1) {
+    await BackgroundJobModel.findOneAndUpdate(
+      { jobId: job.jobId },
+      { $set: job },
+      { upsert: true, new: true }
+    );
+    return;
+  }
+  const list = loadDevBgJobs();
+  const idx = list.findIndex((j) => j.jobId === job.jobId);
+  if (idx >= 0) {
+    list[idx] = job;
+  } else {
+    list.unshift(job);
+  }
+  saveDevBgJobs(list);
+}
+
+async function updateBgJobFields(
+  jobId: string,
+  patch: Partial<StoredBackgroundJob>
+): Promise<void> {
+  const updatedAt = Date.now();
+  if (mongoose.connection.readyState === 1) {
+    await BackgroundJobModel.findOneAndUpdate(
+      { jobId },
+      { $set: { ...patch, updatedAt } }
+    );
+    return;
+  }
+  const list = loadDevBgJobs();
+  const idx = list.findIndex((j) => j.jobId === jobId);
+  if (idx >= 0) {
+    list[idx] = { ...list[idx], ...patch, updatedAt };
+    saveDevBgJobs(list);
+  }
+}
 
 function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -2939,6 +3103,377 @@ app.get('/api/admin/stats', adminRateLimiter, authenticateRequest, requireAdmin,
     });
   } catch {
     return res.status(500).json({ error: 'Failed to load stats.' });
+  }
+});
+
+const coachingRequestRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many coaching requests from this network. Please try again in 15 minutes.' },
+});
+
+const VALID_STUDENT_COUNTS = new Set(['<50', '50-150', '150-500', '500+']);
+const VALID_TARGET_TRACKS = new Set([
+  'Class 9-10 Board',
+  'Class 11-12 Board',
+  'JEE / NEET Foundation',
+  'All Tracks',
+]);
+const VALID_COACHING_STATUSES = new Set(['new', 'contacted', 'approved']);
+
+app.post('/api/coaching/request', coachingRequestRateLimiter, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const contactName = typeof body.contactName === 'string' ? body.contactName.trim() : '';
+    const instituteName = typeof body.instituteName === 'string' ? body.instituteName.trim() : '';
+    const rawPhone = typeof body.phone === 'string' ? body.phone.replace(/\D/g, '') : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const city = typeof body.city === 'string' ? body.city.trim() : '';
+    const studentCount = typeof body.studentCount === 'string' ? body.studentCount : '';
+    const targetTrack = typeof body.targetTrack === 'string' ? body.targetTrack : '';
+    const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 600) : '';
+
+    if (contactName.length < 2 || contactName.length > 80) {
+      return res.status(400).json({ error: 'Valid contact name (2–80 characters) is required.' });
+    }
+    if (instituteName.length < 2 || instituteName.length > 120) {
+      return res.status(400).json({ error: 'Valid coaching / institute name is required.' });
+    }
+    if (rawPhone.length < 10 || rawPhone.length > 13) {
+      return res.status(400).json({ error: 'Valid 10-digit mobile / WhatsApp number is required.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) {
+      return res.status(400).json({ error: 'Valid email address is required.' });
+    }
+    if (city.length < 2 || city.length > 80) {
+      return res.status(400).json({ error: 'Valid city & state are required.' });
+    }
+    if (!VALID_STUDENT_COUNTS.has(studentCount)) {
+      return res.status(400).json({ error: 'Invalid student count band.' });
+    }
+    if (!VALID_TARGET_TRACKS.has(targetTrack)) {
+      return res.status(400).json({ error: 'Invalid target batch track.' });
+    }
+
+    const dateTag = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const requestId = `EDU-B2B-${dateTag}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const createdAt = new Date().toISOString();
+
+    if (mongoose.connection.readyState === 1) {
+      await CoachingRequestModel.create({
+        requestId,
+        contactName,
+        instituteName,
+        phone: rawPhone,
+        email,
+        city,
+        studentCount,
+        targetTrack,
+        notes,
+        status: 'new',
+      });
+    } else {
+      const existing = loadDevCoachingRequests();
+      existing.unshift({
+        requestId,
+        contactName,
+        instituteName,
+        phone: rawPhone,
+        email,
+        city,
+        studentCount: studentCount as StoredCoachingRequest['studentCount'],
+        targetTrack: targetTrack as StoredCoachingRequest['targetTrack'],
+        notes,
+        status: 'new',
+        createdAt,
+      });
+      saveDevCoachingRequests(existing.slice(0, 200));
+    }
+
+    return res.status(201).json({
+      ok: true,
+      requestId,
+      createdAt,
+    });
+  } catch (err: any) {
+    console.error('[CoachingRequest] Create failed:', err?.message || err);
+    return res.status(500).json({ error: 'Could not save coaching request. Please retry.' });
+  }
+});
+
+app.get(
+  '/api/admin/coaching-requests',
+  adminRateLimiter,
+  authenticateRequest,
+  requireAdmin,
+  async (_req, res) => {
+    try {
+      if (mongoose.connection.readyState === 1) {
+        const docs = await CoachingRequestModel.find({})
+          .sort({ createdAt: -1 })
+          .limit(200)
+          .lean();
+        return res.json(
+          docs.map((d: any) => ({
+            requestId: d.requestId,
+            contactName: d.contactName,
+            instituteName: d.instituteName,
+            phone: d.phone,
+            email: d.email,
+            city: d.city,
+            studentCount: d.studentCount,
+            targetTrack: d.targetTrack,
+            notes: d.notes || '',
+            status: d.status || 'new',
+            createdAt: d.createdAt ? new Date(d.createdAt).toISOString() : new Date().toISOString(),
+          }))
+        );
+      }
+      return res.json(loadDevCoachingRequests());
+    } catch {
+      return res.status(500).json({ error: 'Failed to fetch coaching requests.' });
+    }
+  }
+);
+
+app.patch(
+  '/api/admin/coaching-requests/:requestId',
+  adminRateLimiter,
+  authenticateRequest,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const requestId = String(req.params.requestId || '').trim();
+      const status = typeof req.body?.status === 'string' ? req.body.status : '';
+      if (!/^EDU-B2B-\d{8}-[A-F0-9]{6}$/.test(requestId) || !VALID_COACHING_STATUSES.has(status)) {
+        return res.status(400).json({ error: 'Invalid requestId or status.' });
+      }
+      if (mongoose.connection.readyState === 1) {
+        const updated = await CoachingRequestModel.findOneAndUpdate(
+          { requestId },
+          { $set: { status } },
+          { new: true }
+        ).lean();
+        if (!updated) return res.status(404).json({ error: 'Coaching request not found.' });
+        return res.json({ ok: true, requestId, status });
+      }
+      const list = loadDevCoachingRequests();
+      const idx = list.findIndex((item) => item.requestId === requestId);
+      if (idx === -1) return res.status(404).json({ error: 'Coaching request not found.' });
+      list[idx] = { ...list[idx], status: status as StoredCoachingRequest['status'] };
+      saveDevCoachingRequests(list);
+      return res.json({ ok: true, requestId, status });
+    } catch {
+      return res.status(500).json({ error: 'Failed to update coaching request status.' });
+    }
+  }
+);
+
+// --- Server-Side Persistent Background Generation Queue (Survives Navigation & App Close) ---
+const VALID_BG_FEATURES = new Set(['paper', 'notes', 'flashcards', 'plan', 'quiz', 'questions']);
+
+app.post(
+  '/api/jobs/start',
+  aiRateLimiter,
+  authenticateRequest,
+  enforceDailyQuota,
+  async (req, res) => {
+    try {
+      const uid = req.authUser?.uid;
+      if (!uid) return res.status(401).json({ error: 'Authentication required.' });
+
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const feature = typeof body.feature === 'string' ? body.feature : '';
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 200) : '';
+      const subtitle = typeof body.subtitle === 'string' ? body.subtitle.trim().slice(0, 280) : '';
+      const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+      const meta = body.meta && typeof body.meta === 'object' ? body.meta : {};
+
+      if (!VALID_BG_FEATURES.has(feature) || !title || !prompt || prompt.length > 40000) {
+        return res.status(400).json({ error: 'Valid feature, title, and prompt are required.' });
+      }
+
+      const plan: PlanTier = req.userPlan || 'free';
+      const isAdmin = req.authUser?.isAdmin === true;
+      const { model } = resolveApprovedModel(
+        typeof body.model === 'string' ? body.model : undefined,
+        plan,
+        isAdmin
+      );
+      const safeConfig = sanitizeGenerationConfig(body.config, model);
+
+      const now = Date.now();
+      const jobId = `job_${feature}_${now}_${crypto.randomBytes(4).toString('hex')}`;
+      const initialJob: StoredBackgroundJob = {
+        jobId,
+        userId: uid,
+        feature: feature as StoredBackgroundJob['feature'],
+        title,
+        subtitle,
+        meta,
+        status: 'running',
+        progress: 12,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      await upsertBgJob(initialJob);
+
+      // Fire-and-forget server-side execution so closing the browser/tab never interrupts generation
+      void (async () => {
+        try {
+          const ai = getServerAI();
+          await updateBgJobFields(jobId, { progress: 30 });
+
+          const stream = await ai.models.generateContentStream({
+            model,
+            contents: prompt,
+            config: safeConfig,
+          });
+
+          let accumulated = '';
+          let lastProgressUpdate = Date.now();
+          let currentProgress = 32;
+
+          for await (const chunk of stream) {
+            const piece = chunk?.text || '';
+            if (piece) {
+              accumulated += piece;
+              const elapsed = Date.now() - lastProgressUpdate;
+              if (elapsed > 1400 && currentProgress < 92) {
+                currentProgress = Math.min(92, currentProgress + 8);
+                lastProgressUpdate = Date.now();
+                await updateBgJobFields(jobId, { progress: currentProgress });
+              }
+            }
+          }
+
+          if (!accumulated.trim()) {
+            await updateBgJobFields(jobId, {
+              status: 'failed',
+              progress: 100,
+              error: 'AI returned an empty response. Please try again.',
+              completedAt: Date.now(),
+            });
+            return;
+          }
+
+          await updateBgJobFields(jobId, {
+            status: 'completed',
+            progress: 100,
+            resultText: accumulated,
+            completedAt: Date.now(),
+          });
+        } catch (err: any) {
+          console.error(`[BackgroundJob ${jobId}] Failed:`, err?.message || err);
+          await updateBgJobFields(jobId, {
+            status: 'failed',
+            progress: 100,
+            error:
+              typeof err?.message === 'string' && err.message.length < 220
+                ? err.message
+                : 'Generation failed due to a temporary AI service error.',
+            completedAt: Date.now(),
+          });
+        }
+      })();
+
+      return res.status(202).json({
+        ok: true,
+        job: {
+          jobId: initialJob.jobId,
+          feature: initialJob.feature,
+          title: initialJob.title,
+          subtitle: initialJob.subtitle,
+          meta: initialJob.meta,
+          status: initialJob.status,
+          progress: initialJob.progress,
+          createdAt: initialJob.createdAt,
+          updatedAt: initialJob.updatedAt,
+        },
+      });
+    } catch (err: any) {
+      console.error('[BackgroundJob] Start error:', err?.message || err);
+      return res.status(500).json({ error: 'Could not start background generation job.' });
+    }
+  }
+);
+
+app.get('/api/jobs/list', authenticateRequest, async (req, res) => {
+  try {
+    const uid = req.authUser?.uid;
+    if (!uid) return res.status(401).json({ error: 'Authentication required.' });
+
+    const staleCutoff = Date.now() - 8 * 60 * 1000;
+
+    if (mongoose.connection.readyState === 1) {
+      const docs = await BackgroundJobModel.find({ userId: uid })
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .lean();
+      return res.json({
+        jobs: docs.map((d: any) => ({
+          jobId: d.jobId,
+          feature: d.feature,
+          title: d.title,
+          subtitle: d.subtitle || '',
+          meta: d.meta || {},
+          status:
+            d.status === 'running' && (d.updatedAt || d.createdAt) < staleCutoff
+              ? 'failed'
+              : d.status,
+          progress: d.progress || 0,
+          resultText: d.status === 'completed' ? d.resultText || '' : undefined,
+          error:
+            d.status === 'running' && (d.updatedAt || d.createdAt) < staleCutoff
+              ? 'Generation timed out. Please retry.'
+              : d.error || '',
+          createdAt: d.createdAt,
+          updatedAt: d.updatedAt,
+          completedAt: d.completedAt || 0,
+        })),
+      });
+    }
+
+    const mine = loadDevBgJobs()
+      .filter((j) => j.userId === uid)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 30)
+      .map((j) => ({
+        ...j,
+        status:
+          j.status === 'running' && (j.updatedAt || j.createdAt) < staleCutoff
+            ? ('failed' as const)
+            : j.status,
+        error:
+          j.status === 'running' && (j.updatedAt || j.createdAt) < staleCutoff
+            ? 'Generation timed out. Please retry.'
+            : j.error,
+      }));
+    return res.json({ jobs: mine });
+  } catch {
+    return res.status(500).json({ error: 'Could not load background jobs.' });
+  }
+});
+
+app.delete('/api/jobs/:jobId', authenticateRequest, async (req, res) => {
+  try {
+    const uid = req.authUser?.uid;
+    const jobId = String(req.params.jobId || '').trim();
+    if (!uid || !/^job_[a-z]+_\d+_[a-f0-9]{8}$/.test(jobId)) {
+      return res.status(400).json({ error: 'Invalid job ID.' });
+    }
+    if (mongoose.connection.readyState === 1) {
+      await BackgroundJobModel.deleteOne({ jobId, userId: uid });
+      return res.json({ ok: true });
+    }
+    const filtered = loadDevBgJobs().filter((j) => !(j.jobId === jobId && j.userId === uid));
+    saveDevBgJobs(filtered);
+    return res.json({ ok: true });
+  } catch {
+    return res.status(500).json({ error: 'Could not delete background job.' });
   }
 });
 

@@ -20,7 +20,14 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { Language } from '../../types';
-import { ScrollReveal, ScrollWordReveal } from './LandingMotion';
+import {
+  ScrollReveal,
+  ScrollWordReveal,
+  StaggerGrid,
+  StaggerItem,
+  ScrollParallaxCard,
+  SpotlightCard,
+} from './LandingMotion';
 
 interface LandingWorkflowSectionProps {
   language: Language;
@@ -196,11 +203,14 @@ export const LandingWorkflowSection: React.FC<LandingWorkflowSectionProps> = ({
             </h2>
           </ScrollReveal>
 
-          {/* Asymmetric Bento: Wide Dark Flagship Card + 2 Crisp Light Cards */}
+          {/* Asymmetric Bento: Wide Dark Flagship Card + 2 Crisp Light Cards with Differential Parallax */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* 01. Flagship Wide Dark DocuMind Card */}
-            <ScrollReveal className="lg:col-span-7" hoverLift>
-              <div className="h-full bg-night text-white rounded-[34px] p-7 sm:p-9 ring-device-dark flex flex-col justify-between gap-8 relative overflow-hidden">
+            <ScrollParallaxCard speed="slow" className="lg:col-span-7" hoverLift>
+              <SpotlightCard
+                dark
+                className="h-full bg-night text-white rounded-[34px] p-7 sm:p-9 ring-device-dark flex flex-col justify-between gap-8"
+              >
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute -top-20 -right-20 w-72 h-72 rounded-full bg-white/[0.05] blur-3xl animate-breathe"
@@ -256,14 +266,14 @@ export const LandingWorkflowSection: React.FC<LandingWorkflowSectionProps> = ({
                     <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
-              </div>
-            </ScrollReveal>
+              </SpotlightCard>
+            </ScrollParallaxCard>
 
             {/* Right Stack: 02 Doubt Solver + 03 Model Paper */}
             <div className="lg:col-span-5 grid grid-cols-1 gap-5">
-              <ScrollReveal delay={0.08} hoverLift>
-                <div className="h-full bg-white text-ink rounded-[34px] p-7 border border-black/[0.08] flex flex-col justify-between gap-6">
-                  <div className="space-y-3">
+              <ScrollParallaxCard speed="medium" hoverLift>
+                <SpotlightCard className="h-full bg-white text-ink rounded-[34px] p-7 border border-black/[0.08] flex flex-col justify-between gap-6">
+                  <div className="relative z-10 space-y-3">
                     <div className="flex items-center justify-between text-xs text-muted">
                       <span className="inline-flex items-center gap-2 text-ink font-semibold">
                         <MessageSquare className="w-4 h-4" aria-hidden="true" />
@@ -283,17 +293,17 @@ export const LandingWorkflowSection: React.FC<LandingWorkflowSectionProps> = ({
                   <button
                     type="button"
                     onClick={onStart}
-                    className="w-full inline-flex items-center justify-between px-5 h-11 rounded-full bg-paper text-ink border border-black/10 hover:bg-ink hover:text-white text-sm font-semibold transition-colors"
+                    className="relative z-10 w-full inline-flex items-center justify-between px-5 h-11 rounded-full bg-paper text-ink border border-black/10 hover:bg-ink hover:text-white text-sm font-semibold transition-colors"
                   >
                     <span>{isHindi ? 'डाउट पूछें' : 'Ask a Doubt'}</span>
                     <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
                   </button>
-                </div>
-              </ScrollReveal>
+                </SpotlightCard>
+              </ScrollParallaxCard>
 
-              <ScrollReveal delay={0.14} hoverLift>
-                <div className="h-full bg-white text-ink rounded-[34px] p-7 border border-black/[0.08] flex flex-col justify-between gap-6">
-                  <div className="space-y-3">
+              <ScrollParallaxCard speed="fast" hoverLift>
+                <SpotlightCard className="h-full bg-white text-ink rounded-[34px] p-7 border border-black/[0.08] flex flex-col justify-between gap-6">
+                  <div className="relative z-10 space-y-3">
                     <div className="flex items-center justify-between text-xs text-muted">
                       <span className="inline-flex items-center gap-2 text-ink font-semibold">
                         <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
@@ -313,13 +323,13 @@ export const LandingWorkflowSection: React.FC<LandingWorkflowSectionProps> = ({
                   <button
                     type="button"
                     onClick={onStart}
-                    className="w-full inline-flex items-center justify-between px-5 h-11 rounded-full bg-paper text-ink border border-black/10 hover:bg-ink hover:text-white text-sm font-semibold transition-colors"
+                    className="relative z-10 w-full inline-flex items-center justify-between px-5 h-11 rounded-full bg-paper text-ink border border-black/10 hover:bg-ink hover:text-white text-sm font-semibold transition-colors"
                   >
                     <span>{isHindi ? 'मॉडल पेपर शुरू करें' : 'Start Model Paper'}</span>
                     <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
                   </button>
-                </div>
-              </ScrollReveal>
+                </SpotlightCard>
+              </ScrollParallaxCard>
             </div>
           </div>
 
@@ -333,23 +343,23 @@ export const LandingWorkflowSection: React.FC<LandingWorkflowSectionProps> = ({
                 {isHindi ? 'सभी छात्र खातों में उपलब्ध' : 'Included in every student workspace'}
               </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            <StaggerGrid className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               {supportTools.map((tool) => {
                 const Icon = tool.icon;
                 return (
-                  <motion.button
-                    key={tool.en}
-                    type="button"
-                    whileHover={{ y: -2 }}
-                    onClick={onStart}
-                    className="flex items-center gap-2.5 p-3.5 rounded-2xl bg-paper border border-black/[0.06] hover:border-black/25 text-xs font-semibold text-ink transition-colors text-left"
-                  >
-                    <Icon className="w-4 h-4 shrink-0 text-slate-700" aria-hidden="true" />
-                    <span className="truncate">{isHindi ? tool.hi : tool.en}</span>
-                  </motion.button>
+                  <StaggerItem key={tool.en} hoverLift>
+                    <button
+                      type="button"
+                      onClick={onStart}
+                      className="w-full flex items-center gap-2.5 p-3.5 rounded-2xl bg-paper border border-black/[0.06] hover:border-black/25 text-xs font-semibold text-ink transition-colors text-left"
+                    >
+                      <Icon className="w-4 h-4 shrink-0 text-slate-700" aria-hidden="true" />
+                      <span className="truncate">{isHindi ? tool.hi : tool.en}</span>
+                    </button>
+                  </StaggerItem>
                 );
               })}
-            </div>
+            </StaggerGrid>
           </ScrollReveal>
         </div>
       </section>
@@ -415,37 +425,39 @@ export const LandingWorkflowSection: React.FC<LandingWorkflowSectionProps> = ({
           </div>
 
           {/* Right Scrolling Step Cards */}
-          <div className="lg:col-span-7 space-y-5">
+          <StaggerGrid className="lg:col-span-7 space-y-5">
             {steps.map((step, idx) => {
               const isSelected = activeStep === idx;
               return (
-                <ScrollReveal key={step.num} delay={idx * 0.05}>
-                  <button
-                    type="button"
-                    onClick={() => setActiveStep(idx)}
-                    className={`w-full text-left p-7 sm:p-8 rounded-[30px] border transition-all duration-300 ${
-                      isSelected
-                        ? 'bg-night-3 border-white/30 shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
-                        : 'bg-night-2 border-line-dark hover:border-white/20 opacity-80 hover:opacity-100'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-mono tabular-nums text-zinc-400">
-                        STEP {step.num}
-                      </span>
-                      <span className="text-xs text-zinc-400">{step.previewTag}</span>
-                    </div>
-                    <h3 className="text-xl sm:text-2xl font-semibold text-white tracking-[-0.02em] mt-3">
-                      {step.title}
-                    </h3>
-                    <p className="text-sm sm:text-base text-zinc-300 leading-relaxed mt-2.5">
-                      {step.desc}
-                    </p>
-                  </button>
-                </ScrollReveal>
+                <StaggerItem key={step.num}>
+                  <SpotlightCard dark className="rounded-[30px]">
+                    <button
+                      type="button"
+                      onClick={() => setActiveStep(idx)}
+                      className={`relative z-10 w-full text-left p-7 sm:p-8 rounded-[30px] border transition-all duration-300 ${
+                        isSelected
+                          ? 'bg-night-3 border-white/30 shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
+                          : 'bg-night-2 border-line-dark hover:border-white/20 opacity-80 hover:opacity-100'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs font-mono tabular-nums text-zinc-400">
+                          STEP {step.num}
+                        </span>
+                        <span className="text-xs text-zinc-400">{step.previewTag}</span>
+                      </div>
+                      <h3 className="text-xl sm:text-2xl font-semibold text-white tracking-[-0.02em] mt-3">
+                        {step.title}
+                      </h3>
+                      <p className="text-sm sm:text-base text-zinc-300 leading-relaxed mt-2.5">
+                        {step.desc}
+                      </p>
+                    </button>
+                  </SpotlightCard>
+                </StaggerItem>
               );
             })}
-          </div>
+          </StaggerGrid>
         </div>
       </section>
     </div>

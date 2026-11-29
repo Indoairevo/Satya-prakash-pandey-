@@ -15,6 +15,8 @@ import { doc, getDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from './firebaseClient';
 import { loadUserProfile, saveUserProfile } from './firestoreSync';
 import { dbService } from './dbService';
+import { studyVaultService } from './studyVaultService';
+import { backgroundTaskService } from './backgroundTaskService';
 import { clearLegacyUnscopedUserStorage } from '../utils/safeStorage';
 import { Badge, User } from '../types';
 
@@ -152,6 +154,9 @@ const hydrateAndSyncProfile = async (
   displayNameOverride?: string
 ): Promise<User> => {
   dbService.setActiveUser(fbUser.uid);
+  studyVaultService.setActiveUser(fbUser.uid);
+  backgroundTaskService.setActiveUser(fbUser.uid);
+  void studyVaultService.hydrateFromCloud(fbUser.uid);
   const [serverSnapshot, loadedProfile] = await Promise.all([
     fetchServerAuthSnapshot(fbUser),
     loadUserProfile(fbUser.uid).catch(() => null),
@@ -240,7 +245,8 @@ export const resetPhoneRecaptcha = (): void => {
 
 export const sendPhoneOtp = async (
   rawPhone: string,
-  containerId = 'recaptcha-container'
+  containerId = 'recaptcha-container',
+  useVisibleChallenge = false
 ): Promise<ConfirmationResult> => {
   clearLegacyStorage();
   const formattedPhone = normalizeIndianPhone(rawPhone);
@@ -256,7 +262,7 @@ export const sendPhoneOtp = async (
   container.innerHTML = '';
 
   activeRecaptchaVerifier = new RecaptchaVerifier(auth, containerId, {
-    size: 'invisible',
+    size: useVisibleChallenge ? 'normal' : 'invisible',
   });
 
   try {
@@ -389,12 +395,17 @@ export const subscribeToAuthState = (callback: (user: User | null) => void): (()
     if (!fbUser) {
       cachedCurrentUser = null;
       dbService.setActiveUser(null);
+      studyVaultService.setActiveUser(null);
+      backgroundTaskService.setActiveUser(null);
       clearLegacyUnscopedUserStorage();
       callback(null);
       return;
     }
 
     dbService.setActiveUser(fbUser.uid);
+    studyVaultService.setActiveUser(fbUser.uid);
+    backgroundTaskService.setActiveUser(fbUser.uid);
+    void studyVaultService.hydrateFromCloud(fbUser.uid);
 
     try {
       const hydrated = await hydrateAndSyncProfile(fbUser);
@@ -427,6 +438,8 @@ export const logoutUser = async (): Promise<void> => {
   resetPhoneRecaptcha();
   cachedCurrentUser = null;
   dbService.setActiveUser(null);
+  studyVaultService.setActiveUser(null);
+  backgroundTaskService.setActiveUser(null);
   await signOut(auth);
 };
 

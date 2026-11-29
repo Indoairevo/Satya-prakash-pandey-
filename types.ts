@@ -225,7 +225,59 @@ export interface Folder {
   notes: Note[];
 }
 
-export type QuestionType = 'MCQ' | 'FillBlank' | 'TrueFalse' | 'Match' | 'OneWord' | 'Define' | 'Reason' | 'Diff' | 'Short' | 'Long';
+export type QuestionType =
+  | 'MCQ'
+  | 'FillBlank'
+  | 'TrueFalse'
+  | 'Match'
+  | 'OneWord'
+  | 'Define'
+  | 'Reason'
+  | 'Diff'
+  | 'Short'
+  | 'Long'
+  | 'CaseStudy'
+  | 'Numerical';
+
+export type PaperMode =
+  | 'auto'
+  | 'full'
+  | 'short'
+  | 'medium'
+  | 'long'
+  | 'mcq_only'
+  | 'long_only';
+
+export type NoteDepth = 'short' | 'medium' | 'long';
+
+export type StudyThemeId = 'paper' | 'dark' | 'pastel' | 'vibrant' | 'print';
+
+export type StudyViewMode = 'reading' | 'bullets' | 'charts' | 'memory';
+
+export type StudyVaultKind =
+  | 'paper'
+  | 'notes'
+  | 'flashcards'
+  | 'plan'
+  | 'quiz'
+  | 'questions'
+  | 'notebook'
+  | 'documind';
+
+export interface StudyVaultItem<T = any> {
+  id: string;
+  userId: string;
+  kind: StudyVaultKind;
+  title: string;
+  subtitle?: string;
+  subject?: string;
+  classLevel?: string;
+  boardOrExam?: string;
+  chapter?: string;
+  payload: T;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface PaperQuestion {
   id: string;
@@ -233,23 +285,28 @@ export interface PaperQuestion {
   question: string;
   marks: number;
   options?: string[];
+  answerKey?: string;
   matchPairs?: { left: string; right: string }[];
 }
 
 export interface PaperSection {
   title: string;
-  instruction: string;
+  instruction?: string;
   questions: PaperQuestion[];
 }
 
 export interface ModelPaper {
   id: string;
+  title?: string;
   subject: string;
   level: string;
   board: string;
+  chapterFocus?: string;
+  paperMode?: PaperMode;
+  durationMinutes?: number;
   totalMarks: number;
   sections: PaperSection[];
-  createdAt: number;
+  createdAt?: number;
 }
 
 export interface GradedQuestionResult {
@@ -259,6 +316,8 @@ export interface GradedQuestionResult {
   obtainedMarks: number;
   maxMarks: number;
   status: 'Correct' | 'Partial' | 'Incorrect';
+  stepCredits?: string;
+  spellingIgnored?: boolean;
   feedback: string;
   idealAnswer: string;
 }
@@ -267,24 +326,65 @@ export interface GradedPaperResult {
   totalScore: number;
   maxScore: number;
   percentage: number;
+  grade?: string;
   overallFeedback: string;
+  spellingToleranceNote?: string;
+  formattingScore?: number;
+  formattingSuggestions?: string[];
   questionResults: GradedQuestionResult[];
 }
 
+export interface VisualChartSpec {
+  type: 'flowchart' | 'comparison' | 'cycle' | 'hierarchy';
+  title: string;
+  subtitle?: string;
+  steps?: { label: string; detail: string }[];
+  columns?: string[];
+  rows?: string[][];
+}
+
+export interface RichNoteSection {
+  heading: string;
+  explanation: string;
+  bullets: string[];
+  formula?: string;
+  highlightBox?: string;
+}
+
+export interface RichNoteDocument {
+  id?: string;
+  title: string;
+  classLevel?: string;
+  subject?: string;
+  chapter?: string;
+  specificTopic?: string;
+  depth?: NoteDepth;
+  summary: string;
+  sections?: RichNoteSection[];
+  visualCharts?: VisualChartSpec[];
+  keyTerms: { term: string; definition: string }[];
+  bulletPoints: string[];
+  memoryTricks?: { title: string; mnemonic: string; explanation: string }[];
+  solvedExamples?: { question: string; solution: string }[];
+  commonMistakes?: string[];
+  examTips?: string;
+  createdAt?: number;
+}
+
 export interface MockPaperResult {
-    paperId: string;
-    score: number;
-    totalQuestions: number;
-    timeTaken: number; // in seconds
-    answers: Record<string, number | string>; // questionId -> answer index or text
-    timestamp: number;
+  paperId: string;
+  score: number;
+  totalQuestions: number;
+  timeTaken: number;
+  answers: Record<string, number | string>;
+  timestamp: number;
 }
 
 export interface CompetitionMockPaper {
-    id: string;
-    examName: CompetitionExam;
-    subject: string;
-    totalQuestions: number;
-    timeLimit: number; // in minutes
-    questions: Question[];
+  id: string;
+  examName: CompetitionExam;
+  subject: string;
+  totalQuestions: number;
+  timeLimit: number;
+  questions: Question[];
 }

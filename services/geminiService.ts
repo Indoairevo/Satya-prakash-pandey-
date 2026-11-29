@@ -221,7 +221,8 @@ export interface ConversationTurn {
  */
 export const getGeminiConversationResponse = async (
     history: ConversationTurn[],
-    lang: Language
+    lang: Language,
+    responseStyle: 'reading' | 'bullets' | 'charts' | 'memory' = 'reading'
 ): Promise<string> => {
     const trimmedTurns = history
         .filter((turn) => typeof turn.text === 'string' && turn.text.trim().length > 0)
@@ -240,10 +241,26 @@ export const getGeminiConversationResponse = async (
         );
     }
 
+    const styleDirective =
+        responseStyle === 'bullets'
+            ? lang === 'hi'
+                ? ' उत्तर को स्पष्ट बुलेट पॉइंट्स (•) और संक्षिप्त शीर्षकों में व्यवस्थित करें।'
+                : ' Format the answer as crisp, scannable bullet points with bold key terms and clear sub-headings.'
+            : responseStyle === 'charts'
+            ? lang === 'hi'
+                ? ' जहाँ संभव हो Markdown तालिका (comparison table) और चरण-दर-चरण फ्लो (Step 1 → Step 2 → Step 3) के रूप में उत्तर दें।'
+                : ' Include a clean Markdown comparison table or step-by-step visual flowchart sequence (Step 1 → Step 2 → Step 3) to make the concept immediately visual.'
+            : responseStyle === 'memory'
+            ? lang === 'hi'
+                ? ' उत्तर के अंत में एक आसान याद रखने की ट्रिक (Memory Trick / Mnemonic) और 3 मुख्य परीक्षा सूत्र अवश्य जोड़ें।'
+                : ' Include an easy-to-remember Memory Trick / Mnemonic, quick recall hook, and 3 exam-key takeaways at the end.'
+            : '';
+
     const systemInstruction =
-        lang === 'hi'
+        (lang === 'hi'
             ? 'आप EduSphere AI NCERT ट्यूटर हैं (कक्षा 9-12 बोर्ड और JEE/NEET फाउंडेशन)। पिछली बातचीत का संदर्भ याद रखते हुए सरल, सटीक हिंदी में चरण-दर-चरण हल दें। गणित/भौतिकी के सूत्र LaTeX ($...$ या $$...$$) में लिखें और अंत में संबंधित NCERT कक्षा व अध्याय संदर्भ (जैसे "NCERT Class 10 Science, अध्याय 12") अवश्य जोड़ें।'
-            : 'You are EduSphere AI NCERT Tutor for Indian Class 9-12 Board and JEE/NEET Foundation students. Maintain full context from prior conversation turns and provide clear, accurate step-by-step explanations. Format math/physics formulas in LaTeX ($...$ or $$...$$) and include the relevant NCERT Class & Chapter reference (e.g., "NCERT Class 10 Science, Chapter 12") at the end.';
+            : 'You are EduSphere AI NCERT Tutor for Indian Class 9-12 Board and JEE/NEET Foundation students. Maintain full context from prior conversation turns and provide clear, accurate step-by-step explanations. Format math/physics formulas in LaTeX ($...$ or $$...$$) and include the relevant NCERT Class & Chapter reference (e.g., "NCERT Class 10 Science, Chapter 12") at the end.') +
+        styleDirective;
 
     const ai = getAI();
     const response = await ai.models.generateContent({
@@ -825,157 +842,423 @@ export const generateExamQuestions = async (subject: Subject, level: string, boa
     return raw.map((q: any, i: number) => ({ ...q, id: `eq-${Date.now()}-${i}` }));
 };
 
-export const evaluatePaper = async (paper: ModelPaper, answers: Record<string, string>, lang: Language): Promise<GradedPaperResult | null> => {
-    const ai = getAI();
-    const prompt = `Grade this exam paper.
-    PAPER: ${JSON.stringify(paper)}
-    USER ANSWERS: ${JSON.stringify(answers)}
-    
-    Return a GradedPaperResult JSON. ${getLangInstruction(lang)}`;
+export const evaluatePaper = async (
+  paper: ModelPaper,
+  answers: Record<string, string>,
+  lang: Language
+): Promise<GradedPaperResult | null> => {
+  const ai = getAI();
+  const prompt = `You are a supportive, experienced Indian Board Examiner (CBSE / UP Board / NCERT).
+Grade the student's exam paper fairly using BOARD-STYLE LENIENT STEP-MARKING:
+1. SPELLING & GRAMMAR TOLERANCE: Do NOT deduct marks for minor spelling mistakes, typos, Hindi/English phonetic spelling errors, or Hinglish phrasing if the scientific/mathematical concept, formula, or core meaning is right. Explicitly set spellingIgnored: true when you forgave minor spelling errors.
+2. GENEROUS STEP-MARKING: Even if the final answer is partially incomplete, award fair partial step marks (e.g., 1/3 or 2/4 or 3/5) for correct formula, given values, diagram description, or relevant concept keywords. Explain exactly what step credit was awarded in "stepCredits".
+3. ANSWER FORMATTING & PRESENTATION COACH: Evaluate how well the student presented their answers (use of headings, bullet points, underlined key terms, step-by-step formula derivation, boxed final answer, unit mentions, diagram cues). Give a formattingScore (0-10) and 4-6 actionable "formattingSuggestions" so the student can score 10–15% higher in actual board exams!
 
-    const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                    totalScore: { type: Type.NUMBER },
-                    maxScore: { type: Type.NUMBER },
-                    percentage: { type: Type.NUMBER },
-                    overallFeedback: { type: Type.STRING },
-                    questionResults: {
-                        type: Type.ARRAY,
-                        items: {
-                            type: Type.OBJECT,
-                            properties: {
-                                questionId: { type: Type.STRING },
-                                questionText: { type: Type.STRING },
-                                userAnswer: { type: Type.STRING },
-                                obtainedMarks: { type: Type.NUMBER },
-                                maxMarks: { type: Type.NUMBER },
-                                status: { type: Type.STRING },
-                                feedback: { type: Type.STRING },
-                                idealAnswer: { type: Type.STRING }
-                            },
-                            required: ["questionId", "questionText", "userAnswer", "obtainedMarks", "maxMarks", "status", "feedback", "idealAnswer"]
-                        }
-                    }
-                },
-                required: ["totalScore", "maxScore", "percentage", "overallFeedback", "questionResults"]
-            }
-        }
-    });
-    return robustJSONParse(response.text || "null");
+PAPER: ${JSON.stringify(paper)}
+STUDENT ANSWERS: ${JSON.stringify(answers)}
+
+Return strict JSON matching the schema. ${getLangInstruction(lang)}`;
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: prompt,
+    config: {
+      maxOutputTokens: 12000,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          totalScore: { type: Type.NUMBER },
+          maxScore: { type: Type.NUMBER },
+          percentage: { type: Type.NUMBER },
+          grade: { type: Type.STRING },
+          overallFeedback: { type: Type.STRING },
+          spellingToleranceNote: { type: Type.STRING },
+          formattingScore: { type: Type.NUMBER },
+          formattingSuggestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+          questionResults: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                questionId: { type: Type.STRING },
+                questionText: { type: Type.STRING },
+                userAnswer: { type: Type.STRING },
+                obtainedMarks: { type: Type.NUMBER },
+                maxMarks: { type: Type.NUMBER },
+                status: { type: Type.STRING },
+                stepCredits: { type: Type.STRING },
+                spellingIgnored: { type: Type.BOOLEAN },
+                feedback: { type: Type.STRING },
+                idealAnswer: { type: Type.STRING },
+              },
+              required: [
+                'questionId',
+                'questionText',
+                'userAnswer',
+                'obtainedMarks',
+                'maxMarks',
+                'status',
+                'feedback',
+                'idealAnswer',
+              ],
+            },
+          },
+        },
+        required: [
+          'totalScore',
+          'maxScore',
+          'percentage',
+          'overallFeedback',
+          'spellingToleranceNote',
+          'formattingScore',
+          'formattingSuggestions',
+          'questionResults',
+        ],
+      },
+    },
+  });
+  return robustJSONParse(response.text || 'null');
 };
 
-export const generateExamNotes = async (topic: string, lang: Language) => {
-    const cached = dbService.getSavedResult('exam_notes', topic);
-    if (cached) return cached;
+export interface RichNotesPromptOptions {
+  topic: string;
+  classLevel?: string;
+  subject?: string;
+  chapter?: string;
+  specificTopic?: string;
+  depth: 'short' | 'medium' | 'long';
+  lang: Language;
+}
 
-    const ai = getAI();
-    const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Generate high-yield exam notes for "${topic}". ${getLangInstruction(lang)}`,
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                    title: { type: Type.STRING },
-                    summary: { type: Type.STRING },
-                    keyTerms: { 
-                        type: Type.ARRAY, 
-                        items: { 
-                            type: Type.OBJECT, 
-                            properties: { 
-                                term: { type: Type.STRING }, 
-                                definition: { type: Type.STRING } 
-                            },
-                            required: ["term", "definition"]
-                        } 
-                    },
-                    bulletPoints: { type: Type.ARRAY, items: { type: Type.STRING } }
+export function buildRichNotesRequest(opts: RichNotesPromptOptions) {
+  const depthSpecs = {
+    short:
+      'SHORT CRISP REVISION SHEET: 3–4 focused sections, 1 visual chart/comparison table, 6 key terms, 8 crisp bullet points, 2 easy memory tricks/mnemonics, 1 solved example.',
+    medium:
+      'MEDIUM STANDARD NCERT MASTER NOTES: 5–6 detailed sections with clear explanations + formulas, 2 visual charts (1 flowchart/cycle + 1 comparison table), 10 key terms, 12 high-yield bullet points, 3 memorable Hindi/English mnemonics, 2 board solved examples, 3 common mistakes to avoid.',
+    long:
+      'LONG COMPREHENSIVE TOPPER BOOK CHAPTER GUIDE: 7–9 deep textbook-grade sections with thorough explanations, derivations, LaTeX formulas, and real-life analogies; 3 rich visual charts (at least 1 flowchart, 1 comparison table, 1 process/hierarchy diagram); 14+ key definitions; 18+ structured exam bullet points; 4–5 super easy-to-remember memory tricks/acronyms/stories; 4 fully worked board numericals/long answers; 5 common exam mistakes; plus a board scoring strategy.',
+  }[opts.depth];
+
+  const scopeLine = [
+    opts.classLevel ? `Class/Exam: ${opts.classLevel}` : '',
+    opts.subject ? `Subject: ${opts.subject}` : '',
+    opts.chapter ? `Chapter: ${opts.chapter}` : '',
+    opts.specificTopic ? `Specific Focus Topic: ${opts.specificTopic}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  const prompt = `Create extraordinary, deeply structured, visually organized, exam-winning study notes.
+TOPIC: "${opts.topic}"
+${scopeLine ? `CURRICULUM SCOPE: ${scopeLine}` : ''}
+DEPTH REQUIREMENT: ${depthSpecs}
+
+IMPORTANT QUALITY RULES:
+- DO NOT write short generic filler. Write thorough, accurate NCERT / Indian Board exam quality content.
+- Include clear LaTeX math/physics/chemistry formulas wrapped in $...$ or $$...$$.
+- For "visualCharts": include BOTH flowcharts/cycles/hierarchies (with 4–6 clear step nodes) AND comparison tables (with columns and rows) so students see structured visual charts.
+- For "memoryTricks": craft genuinely clever, easy-to-recall acronyms, rhymes, or visual stories.
+- ${getLangInstruction(opts.lang)}`;
+
+  const config = {
+    maxOutputTokens: opts.depth === 'long' ? 14000 : opts.depth === 'medium' ? 10000 : 6000,
+    responseMimeType: 'application/json',
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        summary: { type: Type.STRING },
+        sections: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              heading: { type: Type.STRING },
+              explanation: { type: Type.STRING },
+              bullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+              formula: { type: Type.STRING },
+              highlightBox: { type: Type.STRING },
+            },
+            required: ['heading', 'explanation', 'bullets'],
+          },
+        },
+        visualCharts: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              type: { type: Type.STRING, description: 'flowchart | comparison | cycle | hierarchy' },
+              title: { type: Type.STRING },
+              subtitle: { type: Type.STRING },
+              steps: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    label: { type: Type.STRING },
+                    detail: { type: Type.STRING },
+                  },
                 },
-                required: ["title", "summary", "keyTerms", "bulletPoints"]
-            }
+              },
+              columns: { type: Type.ARRAY, items: { type: Type.STRING } },
+              rows: {
+                type: Type.ARRAY,
+                items: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+            },
+            required: ['type', 'title'],
+          },
+        },
+        keyTerms: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              term: { type: Type.STRING },
+              definition: { type: Type.STRING },
+            },
+            required: ['term', 'definition'],
+          },
+        },
+        bulletPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+        memoryTricks: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              mnemonic: { type: Type.STRING },
+              explanation: { type: Type.STRING },
+            },
+            required: ['title', 'mnemonic', 'explanation'],
+          },
+        },
+        solvedExamples: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              question: { type: Type.STRING },
+              solution: { type: Type.STRING },
+            },
+            required: ['question', 'solution'],
+          },
+        },
+        commonMistakes: { type: Type.ARRAY, items: { type: Type.STRING } },
+        examTips: { type: Type.STRING },
+      },
+      required: [
+        'title',
+        'summary',
+        'sections',
+        'visualCharts',
+        'keyTerms',
+        'bulletPoints',
+        'memoryTricks',
+        'examTips',
+      ],
+    },
+  };
+
+  return { prompt, config };
+}
+
+export const generateExamNotes = async (
+  topic: string,
+  lang: Language,
+  opts?: Partial<Omit<RichNotesPromptOptions, 'topic' | 'lang'>>
+) => {
+  const { prompt, config } = buildRichNotesRequest({
+    topic,
+    lang,
+    depth: opts?.depth || 'medium',
+    classLevel: opts?.classLevel,
+    subject: opts?.subject,
+    chapter: opts?.chapter,
+    specificTopic: opts?.specificTopic,
+  });
+
+  const ai = getAI();
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: prompt,
+    config,
+  });
+  return robustJSONParse(response.text || 'null');
+};
+
+export interface ModelPaperPromptOptions {
+  track: 'board' | 'competitive';
+  boardOrExam: string;
+  classLevel: string;
+  stream?: string;
+  subject: string;
+  chapterFocus?: string;
+  paperMode: 'auto' | 'full' | 'short' | 'medium' | 'long' | 'mcq_only' | 'long_only';
+  questionCount?: number;
+  lang: Language;
+}
+
+export function buildFullModelPaperRequest(opts: ModelPaperPromptOptions) {
+  const isCompetitive = opts.track === 'competitive';
+  const countHint = opts.questionCount && opts.questionCount >= 5 ? opts.questionCount : undefined;
+
+  let blueprint = '';
+  let expectedMarks = isCompetitive ? 180 : 70;
+  let durationMinutes = 180;
+
+  if (opts.paperMode === 'auto' || opts.paperMode === 'full') {
+    if (isCompetitive) {
+      const qTotal = countHint || 30;
+      expectedMarks = qTotal * 4;
+      blueprint = `AUTHENTIC FULL-LENGTH ${opts.boardOrExam} MOCK PAPER (${qTotal} high-standard MCQs with 4 options each, +4/-1 NTA style, organized into 3 balanced difficulty sections: Foundation, Application, and Rank-Booster).`;
+    } else {
+      expectedMarks = opts.boardOrExam === 'CBSE' ? 80 : 70;
+      blueprint = `AUTHENTIC FULL-LENGTH OFFICIAL ${opts.boardOrExam} ${opts.classLevel} BOARD MODEL PAPER (${expectedMarks} Marks, 3 Hours, MINIMUM 26–30 TOTAL QUESTIONS across 5 real board sections):
+- Section A: 12 Objective MCQs (1 mark each, MUST include 4 options array)
+- Section B: 6 Very Short Answer Questions (2 marks each)
+- Section C: 5 Short Answer / Numerical Questions (3 marks each)
+- Section D: 3 Long Answer / Derivation Questions with internal OR choice noted in text (5 marks each)
+- Section E: 2 Case-Study / Source-Based Questions (4 marks each)`;
+    }
+  } else if (opts.paperMode === 'short') {
+    const qTotal = countHint || 10;
+    expectedMarks = qTotal * 2;
+    durationMinutes = 45;
+    blueprint = `SHORT PRACTICE TEST (${qTotal} total questions: 5 MCQs of 1 mark + 5 Short Answer questions of 3 marks).`;
+  } else if (opts.paperMode === 'medium') {
+    const qTotal = countHint || 16;
+    expectedMarks = 40;
+    durationMinutes = 90;
+    blueprint = `MEDIUM UNIT TEST (${qTotal} total questions: 6 MCQs of 1 mark + 6 Short Answers of 3 marks + 4 Long/Numerical questions of 4 marks).`;
+  } else if (opts.paperMode === 'long') {
+    const qTotal = countHint || 28;
+    expectedMarks = 80;
+    durationMinutes = 180;
+    blueprint = `EXTENDED FULL-LENGTH PRACTICE PAPER (MINIMUM ${qTotal} comprehensive questions across Sections A, B, C, D covering MCQs, Numericals, Derivations, Diagrams, and Case Studies).`;
+  } else if (opts.paperMode === 'mcq_only') {
+    const qTotal = countHint || 25;
+    expectedMarks = isCompetitive ? qTotal * 4 : qTotal;
+    durationMinutes = 60;
+    blueprint = `MCQ-ONLY TEST PAPER: Generate EXACTLY ${qTotal} high-quality Multiple Choice Questions (type: "MCQ", EVERY question MUST have 4 distinct options in "options" array) grouped into 2–3 logical sections.`;
+  } else if (opts.paperMode === 'long_only') {
+    const qTotal = countHint || 10;
+    expectedMarks = qTotal * 5;
+    durationMinutes = 120;
+    blueprint = `LONG-ANSWER DESCRIPTIVE PAPER: Generate EXACTLY ${qTotal} comprehensive 5-mark / 6-mark Long Answer, Derivation, and Numerical questions (type: "Long") matching official board standards.`;
+  }
+
+  const chapterLine = opts.chapterFocus?.trim()
+    ? `CHAPTER / UNIT FOCUS (STRICTLY restrict ALL questions to this chapter/topic): "${opts.chapterFocus.trim()}"`
+    : 'SYLLABUS SCOPE: Balanced full-syllabus coverage across all key NCERT chapters.';
+
+  const prompt = `Generate a COMPLETE, FULL-LENGTH, exam-authentic question paper. DO NOT generate a short or incomplete paper.
+TRACK: ${isCompetitive ? `Competitive Exam (${opts.boardOrExam})` : `School Board (${opts.boardOrExam} · ${opts.classLevel}${opts.stream ? ` · ${opts.stream}` : ''})`}
+SUBJECT: ${opts.subject}
+${chapterLine}
+PAPER BLUEPRINT:
+${blueprint}
+
+STRICT RULES:
+- Include EVERY question requested in the blueprint (never stop at 5 questions for a full/auto/long paper!).
+- Format all mathematical, physics, and chemistry expressions cleanly in LaTeX ($...$).
+- Include concise "answerKey" for every question so students can verify after submission.
+- Use clear unique question IDs like "q1", "q2", ...
+- ${getLangInstruction(opts.lang)}`;
+
+  const config = {
+    maxOutputTokens: 15500,
+    responseMimeType: 'application/json',
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        subject: { type: Type.STRING },
+        totalMarks: { type: Type.NUMBER },
+        durationMinutes: { type: Type.NUMBER },
+        sections: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              instruction: { type: Type.STRING },
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    type: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    marks: { type: Type.NUMBER },
+                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    answerKey: { type: Type.STRING },
+                  },
+                  required: ['id', 'type', 'question', 'marks'],
+                },
+              },
+            },
+            required: ['title', 'instruction', 'questions'],
+          },
+        },
+      },
+      required: ['title', 'subject', 'totalMarks', 'sections'],
+    },
+  };
+
+  return { prompt, config, expectedMarks, durationMinutes };
+}
+
+export const generateModelPaperStream = async function* (
+  subject: string,
+  level: string,
+  board: string,
+  lang: Language,
+  imageBase64?: string
+): AsyncGenerator<{ text: string; questionsFound: number }, ModelPaper | null, unknown> {
+  const { prompt, config } = buildFullModelPaperRequest({
+    track: /neet|jee|cuet|nda/i.test(board) || /neet|jee|cuet|nda/i.test(level) ? 'competitive' : 'board',
+    boardOrExam: board,
+    classLevel: level,
+    subject,
+    paperMode: 'auto',
+    lang,
+  });
+
+  const ai = getAI();
+  const response = await ai.models.generateContentStream({
+    model: 'gemini-4-hydrogen',
+    contents: imageBase64
+      ? {
+          parts: [
+            { text: prompt },
+            { inlineData: { data: imageBase64.split(',')[1], mimeType: 'image/jpeg' } },
+          ],
         }
-    });
-    const data = robustJSONParse(response.text || "null");
-    if (data) dbService.saveResult('exam_notes', topic, data);
+      : prompt,
+    config,
+  });
+
+  let accumulatedText = '';
+  for await (const chunk of response) {
+    accumulatedText += chunk.text;
+    const matches = accumulatedText.match(/"question"\s*:\s*"/g);
+    const questionsFound = matches ? matches.length : 0;
+    yield { text: accumulatedText, questionsFound };
+  }
+
+  const data = robustJSONParse(accumulatedText || '{}');
+  if (data && data.sections) {
+    data.id = data.id || `paper_${Date.now()}`;
+    data.board = board;
+    data.level = level;
+    data.createdAt = Date.now();
     return data;
-};
-
-export const generateModelPaperStream = async function* (subject: string, level: string, board: string, lang: Language, imageBase64?: string): AsyncGenerator<{ text: string, questionsFound: number }, ModelPaper | null, unknown> {
-    const aiKey = `${subject}_${level}_${board}`;
-    const cached = dbService.getSavedResult('paper', aiKey);
-    if (cached) {
-        yield { text: JSON.stringify(cached), questionsFound: 25 };
-        return cached;
-    }
-
-    const ai = getAI();
-    const response = await ai.models.generateContentStream({
-        model: 'gemini-4-hydrogen',
-        contents: imageBase64 ? 
-            { parts: [{ text: `Generate a 100-mark ${board} exam paper for ${subject} based on this image source. ${getLangInstruction(lang)}` }, { inlineData: { data: imageBase64.split(',')[1], mimeType: 'image/jpeg' } }] } :
-            `Generate a 100-mark ${board} exam paper for ${subject} (${level}). ${getLangInstruction(lang)}`,
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                    subject: { type: Type.STRING },
-                    totalMarks: { type: Type.NUMBER },
-                    sections: {
-                        type: Type.ARRAY,
-                        items: {
-                            type: Type.OBJECT,
-                            properties: {
-                                title: { type: Type.STRING },
-                                instruction: { type: Type.STRING },
-                                questions: {
-                                    type: Type.ARRAY,
-                                    items: {
-                                        type: Type.OBJECT,
-                                        properties: {
-                                            id: { type: Type.STRING },
-                                            type: { type: Type.STRING },
-                                            question: { type: Type.STRING },
-                                            marks: { type: Type.NUMBER },
-                                            options: { type: Type.ARRAY, items: { type: Type.STRING } }
-                                        },
-                                        required: ["id", "type", "question", "marks"]
-                                    }
-                                }
-                            },
-                            required: ["title", "instruction", "questions"]
-                        }
-                    }
-                },
-                required: ["subject", "totalMarks", "sections"]
-            }
-        }
-    });
-
-    let accumulatedText = '';
-    for await (const chunk of response) {
-        accumulatedText += chunk.text;
-        const matches = accumulatedText.match(/"question"\s*:\s*"/g);
-        const questionsFound = matches ? matches.length : 0;
-        yield { text: accumulatedText, questionsFound };
-    }
-
-    const data = robustJSONParse(accumulatedText || '{}');
-    if (data && data.sections) {
-        data.board = board;
-        data.level = level;
-        data.createdAt = Date.now();
-        dbService.saveResult('paper', aiKey, data);
-        return data;
-    }
-    return null;
+  }
+  return null;
 };
 
 export const generateCompetitiveQuizStream = async function* (exam: string, subject: string, lang: Language, level: number = 1): AsyncGenerator<{ text: string, progress: number, questions: Question[] }, Question[] | null, unknown> {

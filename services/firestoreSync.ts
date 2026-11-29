@@ -280,3 +280,89 @@ export const getQuizzesFromFirebase = async (limitCount: number = 30): Promise<a
     handleFirestoreError(error, OperationType.LIST, QUIZ_COLLECTION);
   }
 };
+
+export interface FirestoreStudyVaultRecord {
+  id: string;
+  userId: string;
+  kind: 'paper' | 'notes' | 'flashcards' | 'plan' | 'quiz' | 'questions' | 'notebook' | 'documind';
+  title: string;
+  subtitle?: string;
+  subject?: string;
+  classLevel?: string;
+  boardOrExam?: string;
+  chapter?: string;
+  payloadJson: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+const STUDY_VAULT_SUBCOLLECTION = 'study_vault';
+
+export const saveStudyVaultItemToFirebase = async (
+  item: Omit<FirestoreStudyVaultRecord, 'userId'>
+): Promise<void> => {
+  const current = auth.currentUser;
+  if (!current) return;
+
+  const safeId = sanitizeDocId(item.id);
+  const path = `${USERS_COLLECTION}/${current.uid}/${STUDY_VAULT_SUBCOLLECTION}/${safeId}`;
+  const serialized = String(item.payloadJson || '{}').slice(0, 295000);
+  const now = Date.now();
+
+  const record: FirestoreStudyVaultRecord = {
+    id: safeId,
+    userId: current.uid,
+    kind: item.kind,
+    title: String(item.title || 'Saved Study Item').slice(0, 240),
+    subtitle: String(item.subtitle || '').slice(0, 320),
+    subject: String(item.subject || '').slice(0, 120),
+    classLevel: String(item.classLevel || '').slice(0, 80),
+    boardOrExam: String(item.boardOrExam || '').slice(0, 120),
+    chapter: String(item.chapter || '').slice(0, 200),
+    payloadJson: serialized,
+    createdAt: typeof item.createdAt === 'number' && item.createdAt > 0 ? item.createdAt : now,
+    updatedAt: now,
+  };
+
+  try {
+    await setDoc(doc(db, USERS_COLLECTION, current.uid, STUDY_VAULT_SUBCOLLECTION, safeId), record, {
+      merge: true,
+    });
+  } catch (error) {
+    // Non-fatal offline tolerance: log structured warning without breaking local save
+    console.warn('[StudyVault] Cloud mirror skipped:', path, error);
+  }
+};
+
+export const getStudyVaultFromFirebase = async (
+  uid?: string,
+  limitCount = 120
+): Promise<FirestoreStudyVaultRecord[]> => {
+  const current = auth.currentUser;
+  const targetUid = uid || current?.uid;
+  if (!current || !targetUid || current.uid !== targetUid) return [];
+
+  try {
+    const q = query(
+      collection(db, USERS_COLLECTION, current.uid, STUDY_VAULT_SUBCOLLECTION),
+      orderBy('updatedAt', 'desc'),
+      limit(limitCount)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as FirestoreStudyVaultRecord);
+  } catch (error) {
+    console.warn('[StudyVault] Could not load cloud vault:', error);
+    return [];
+  }
+};
+
+export const deleteStudyVaultItemFromFirebase = async (itemId: string): Promise<void> => {
+  const current = auth.currentUser;
+  if (!current) return;
+  const safeId = sanitizeDocId(itemId);
+  try {
+    await deleteDoc(doc(db, USERS_COLLECTION, current.uid, STUDY_VAULT_SUBCOLLECTION, safeId));
+  } catch (error) {
+    console.warn('[StudyVault] Cloud delete skipped:', safeId, error);
+  }
+};

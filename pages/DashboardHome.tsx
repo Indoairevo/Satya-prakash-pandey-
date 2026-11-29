@@ -29,7 +29,21 @@ import {
   Upload,
   Flame,
   ArrowRight,
+  Download,
+  Eye,
+  X,
+  WifiOff,
 } from 'lucide-react';
+import {
+  StaggerGrid,
+  StaggerItem,
+  ScrollParallaxCard,
+  SpotlightCard,
+} from '../components/landing/LandingMotion';
+import {
+  OFFLINE_REFERENCE_ASSETS,
+  type OfflineReferenceAsset,
+} from '../data/preloadedLibrary';
 
 export const DashboardHome: React.FC = () => {
   const { user, language, t } = useAppContext();
@@ -42,6 +56,7 @@ export const DashboardHome: React.FC = () => {
   const [dailyFact, setDailyFact] = useState<Fact | null>(null);
   const [loadingFact, setLoadingFact] = useState(false);
   const [activeFlowStep, setActiveFlowStep] = useState(0);
+  const [previewAsset, setPreviewAsset] = useState<OfflineReferenceAsset | null>(null);
 
   const isHindi = language === 'hi';
 
@@ -412,174 +427,165 @@ export const DashboardHome: React.FC = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Flagship Wide Dark Card: 01. DocuMind PDF RAG */}
-          <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.98 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            whileHover={shouldReduceMotion ? undefined : { y: -5 }}
-            viewport={{ once: true, amount: 0.15 }}
-            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-            className="lg:col-span-7 bg-night-2 text-white rounded-[34px] p-7 sm:p-8 ring-device-dark flex flex-col justify-between gap-7 relative overflow-hidden"
+          <ScrollParallaxCard
+            speed="slow"
+            containerRef={scrollContainerRef}
+            hoverLift
+            className="lg:col-span-7"
           >
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-20 -right-20 w-64 h-64 rounded-full bg-white/[0.05] blur-3xl animate-breathe"
-            />
+            <SpotlightCard
+              dark
+              className="h-full bg-night-2 text-white rounded-[34px] p-7 sm:p-8 ring-device-dark flex flex-col justify-between gap-7"
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-20 -right-20 w-64 h-64 rounded-full bg-white/[0.05] blur-3xl animate-breathe"
+              />
 
-            <div className="relative z-10 space-y-4">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="inline-flex items-center gap-2 text-white font-semibold">
-                  <FileText className="w-4 h-4" aria-hidden="true" />
-                  <span>01 / 03 · DocuMind PDF RAG</span>
-                </span>
-                <span className="font-mono">
-                  {isHindi ? 'स्थायी लाइब्रेरी' : 'Persistent Library'}
-                </span>
-              </div>
-
-              <h3 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] leading-snug">
-                {isHindi ? 'DocuMind — PDF से Doubt Solve' : 'DocuMind — NCERT PDF & Notes AI'}
-              </h3>
-
-              <p className="text-sm sm:text-[15px] text-zinc-300 leading-relaxed max-w-xl">
-                {isHindi
-                  ? 'अपनी NCERT किताब की PDF या नोट्स अपलोड करें और किसी भी पैराग्राफ का सटीक पृष्ठ-संदर्भ सहित उत्तर पाएं।'
-                  : 'Upload your NCERT chapter PDF or study notes and get exact page-cited answers directly from your syllabus.'}
-              </p>
-
-              {/* Live Dark-Glass Citation Strip */}
-              <div className="bg-night-3 border border-line-dark rounded-2xl p-4 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
-                    <BookOpen className="w-4 h-4 text-white" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">
-                      {isHindi
-                        ? 'NCERT_Class10_Science_Ch12.pdf'
-                        : 'NCERT_Class10_Science_Ch12.pdf'}
-                    </p>
-                    <p className="text-xs text-zinc-400 truncate">
-                      {isHindi
-                        ? 'पृष्ठ 204 · भाग #3 — सीधे किताब से सत्यापित'
-                        : 'Page 204 · Section #3 — verified from textbook'}
-                    </p>
-                  </div>
+              <div className="relative z-10 space-y-4">
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span className="inline-flex items-center gap-2 text-white font-semibold">
+                    <FileText className="w-4 h-4" aria-hidden="true" />
+                    <span>01 / 03 · DocuMind PDF RAG</span>
+                  </span>
+                  <span className="font-mono">
+                    {isHindi ? 'स्थायी लाइब्रेरी' : 'Persistent Library'}
+                  </span>
                 </div>
-                <span className="text-xs font-mono text-zinc-300 shrink-0 hidden sm:inline">
-                  RAG Ready
-                </span>
-              </div>
-            </div>
 
-            <div className="relative z-10 flex flex-col sm:flex-row gap-3">
-              <NavLink
-                to="/dashboard/documind"
-                className="flex-1 inline-flex items-center justify-between px-5 h-12 rounded-full bg-white text-ink hover:bg-zinc-100 text-sm font-semibold transition-colors"
-              >
-                <span>{isHindi ? 'PDF अपलोड करें' : 'Upload NCERT PDF'}</span>
-                <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-              </NavLink>
-              <NavLink
-                to="/dashboard/notes-gen"
-                className="inline-flex items-center justify-center gap-2 px-5 h-12 rounded-full border border-white/15 bg-white/[0.06] text-zinc-200 hover:bg-white/12 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
-              >
-                <PenTool className="w-4 h-4" aria-hidden="true" />
-                <span>{isHindi ? 'शॉर्ट नोट्स बनाएं' : 'Quick Notes'}</span>
-              </NavLink>
-            </div>
-          </motion.div>
+                <h3 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] leading-snug">
+                  {isHindi ? 'DocuMind — PDF से Doubt Solve' : 'DocuMind — NCERT PDF & Notes AI'}
+                </h3>
+
+                <p className="text-sm sm:text-[15px] text-zinc-300 leading-relaxed max-w-xl">
+                  {isHindi
+                    ? 'अपनी NCERT किताब की PDF या नोट्स अपलोड करें और किसी भी पैराग्राफ का सटीक पृष्ठ-संदर्भ सहित उत्तर पाएं।'
+                    : 'Upload your NCERT chapter PDF or study notes and get exact page-cited answers directly from your syllabus.'}
+                </p>
+
+                {/* Live Dark-Glass Citation Strip */}
+                <div className="bg-night-3 border border-line-dark rounded-2xl p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                      <BookOpen className="w-4 h-4 text-white" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white truncate">
+                        NCERT_Class10_Science_Ch12.pdf
+                      </p>
+                      <p className="text-xs text-zinc-400 truncate">
+                        {isHindi
+                          ? 'पृष्ठ 204 · भाग #3 — सीधे किताब से सत्यापित'
+                          : 'Page 204 · Section #3 — verified from textbook'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-mono text-zinc-300 shrink-0 hidden sm:inline">
+                    RAG Ready
+                  </span>
+                </div>
+              </div>
+
+              <div className="relative z-10 flex flex-col sm:flex-row gap-3">
+                <NavLink
+                  to="/dashboard/documind"
+                  className="flex-1 inline-flex items-center justify-between px-5 h-12 rounded-full bg-white text-ink hover:bg-zinc-100 text-sm font-semibold transition-colors"
+                >
+                  <span>{isHindi ? 'PDF अपलोड करें' : 'Upload NCERT PDF'}</span>
+                  <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                </NavLink>
+                <NavLink
+                  to="/dashboard/notes-gen"
+                  className="inline-flex items-center justify-center gap-2 px-5 h-12 rounded-full border border-white/15 bg-white/[0.06] text-zinc-200 hover:bg-white/12 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  <PenTool className="w-4 h-4" aria-hidden="true" />
+                  <span>{isHindi ? 'शॉर्ट नोट्स बनाएं' : 'Quick Notes'}</span>
+                </NavLink>
+              </div>
+            </SpotlightCard>
+          </ScrollParallaxCard>
 
           {/* Right Stack: 02. AI Doubt Solver + 03. Model Paper & Quiz */}
           <div className="lg:col-span-5 grid grid-cols-1 gap-5">
             {/* 02. AI Doubt Solver */}
-            <motion.div
-              initial={{ opacity: 0, y: 24, scale: 0.98 }}
-              whileInView={{ opacity: 1, y: 0, scale: 1 }}
-              whileHover={shouldReduceMotion ? undefined : { y: -5 }}
-              viewport={{ once: true, amount: 0.15 }}
-              transition={{ duration: 0.5, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-              className="bg-white text-ink rounded-[34px] p-6 sm:p-7 border border-black/[0.08] shadow-[0_6px_24px_-8px_rgba(0,0,0,0.05)] hover:border-black/20 flex flex-col justify-between gap-5 transition-all"
-            >
-              <div>
-                <div className="flex items-center justify-between text-xs text-muted">
-                  <span className="inline-flex items-center gap-2 text-ink font-semibold">
-                    <MessageSquare className="w-4 h-4" aria-hidden="true" />
-                    <span>02 / 03</span>
-                  </span>
-                  <span>{isHindi ? 'हिंदी + English · KaTeX' : 'Hindi + English · KaTeX'}</span>
+            <ScrollParallaxCard speed="medium" containerRef={scrollContainerRef} hoverLift>
+              <SpotlightCard className="h-full bg-white text-ink rounded-[34px] p-6 sm:p-7 border border-black/[0.08] shadow-[0_6px_24px_-8px_rgba(0,0,0,0.05)] hover:border-black/20 flex flex-col justify-between gap-5 transition-all">
+                <div className="relative z-10">
+                  <div className="flex items-center justify-between text-xs text-muted">
+                    <span className="inline-flex items-center gap-2 text-ink font-semibold">
+                      <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                      <span>02 / 03</span>
+                    </span>
+                    <span>{isHindi ? 'हिंदी + English · KaTeX' : 'Hindi + English · KaTeX'}</span>
+                  </div>
+                  <h3 className="text-xl font-semibold text-ink tracking-[-0.025em] mt-3">
+                    AI Doubt Solver + Tutor
+                  </h3>
+                  <p className="text-sm text-slate-600 leading-relaxed mt-2">
+                    {isHindi
+                      ? 'हिंदी या अंग्रेज़ी में चरण-दर-चरण समझें — किसी भी NCERT सूत्र, डेरिवेशन या प्रश्न का स्पष्ट हल।'
+                      : 'Step-by-step explanations in Hindi or English — master any NCERT formula, derivation, or textbook question.'}
+                  </p>
                 </div>
-                <h3 className="text-xl font-semibold text-ink tracking-[-0.025em] mt-3">
-                  AI Doubt Solver + Tutor
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed mt-2">
-                  {isHindi
-                    ? 'हिंदी या अंग्रेज़ी में चरण-दर-चरण समझें — किसी भी NCERT सूत्र, डेरिवेशन या प्रश्न का स्पष्ट हल।'
-                    : 'Step-by-step explanations in Hindi or English — master any NCERT formula, derivation, or textbook question.'}
-                </p>
-              </div>
 
-              <div className="flex items-center gap-2.5">
-                <NavLink
-                  to="/dashboard/doubt-chat"
-                  className="flex-1 inline-flex items-center justify-between px-5 h-11 rounded-full bg-ink text-white hover:bg-black text-sm font-semibold transition-colors"
-                >
-                  <span>{isHindi ? 'प्रश्न पूछें' : 'Ask a Doubt'}</span>
-                  <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-                </NavLink>
-                <NavLink
-                  to="/dashboard/study-buddy"
-                  className="inline-flex items-center justify-center gap-1.5 px-4 h-11 rounded-full bg-paper text-ink border border-black/10 hover:bg-black/[0.04] text-xs font-semibold transition-colors whitespace-nowrap"
-                >
-                  <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{isHindi ? 'स्टेप ट्यूटर' : 'Step Tutor'}</span>
-                </NavLink>
-              </div>
-            </motion.div>
+                <div className="relative z-10 flex items-center gap-2.5">
+                  <NavLink
+                    to="/dashboard/doubt-chat"
+                    className="flex-1 inline-flex items-center justify-between px-5 h-11 rounded-full bg-ink text-white hover:bg-black text-sm font-semibold transition-colors"
+                  >
+                    <span>{isHindi ? 'प्रश्न पूछें' : 'Ask a Doubt'}</span>
+                    <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                  </NavLink>
+                  <NavLink
+                    to="/dashboard/study-buddy"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 h-11 rounded-full bg-paper text-ink border border-black/10 hover:bg-black/[0.04] text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{isHindi ? 'स्टेप ट्यूटर' : 'Step Tutor'}</span>
+                  </NavLink>
+                </div>
+              </SpotlightCard>
+            </ScrollParallaxCard>
 
             {/* 03. Model Paper & Board Quiz */}
-            <motion.div
-              initial={{ opacity: 0, y: 24, scale: 0.98 }}
-              whileInView={{ opacity: 1, y: 0, scale: 1 }}
-              whileHover={shouldReduceMotion ? undefined : { y: -5 }}
-              viewport={{ once: true, amount: 0.15 }}
-              transition={{ duration: 0.5, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-              className="bg-white text-ink rounded-[34px] p-6 sm:p-7 border border-black/[0.08] shadow-[0_6px_24px_-8px_rgba(0,0,0,0.05)] hover:border-black/20 flex flex-col justify-between gap-5 transition-all"
-            >
-              <div>
-                <div className="flex items-center justify-between text-xs text-muted">
-                  <span className="inline-flex items-center gap-2 text-ink font-semibold">
-                    <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
-                    <span>03 / 03</span>
-                  </span>
-                  <span>{isHindi ? '80 अंक बोर्ड पैटर्न' : '80-Mark Board Pattern'}</span>
+            <ScrollParallaxCard speed="fast" containerRef={scrollContainerRef} hoverLift>
+              <SpotlightCard className="h-full bg-white text-ink rounded-[34px] p-6 sm:p-7 border border-black/[0.08] shadow-[0_6px_24px_-8px_rgba(0,0,0,0.05)] hover:border-black/20 flex flex-col justify-between gap-5 transition-all">
+                <div className="relative z-10">
+                  <div className="flex items-center justify-between text-xs text-muted">
+                    <span className="inline-flex items-center gap-2 text-ink font-semibold">
+                      <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
+                      <span>03 / 03</span>
+                    </span>
+                    <span>{isHindi ? '80 अंक बोर्ड पैटर्न' : '80-Mark Board Pattern'}</span>
+                  </div>
+                  <h3 className="text-xl font-semibold text-ink tracking-[-0.025em] mt-3">
+                    {isHindi ? 'मॉडल पेपर और क्विज़' : 'Model Paper & Board Quiz'}
+                  </h3>
+                  <p className="text-sm text-slate-600 leading-relaxed mt-2">
+                    {isHindi
+                      ? 'कक्षा 9–12 बोर्ड और JEE/NEET फाउंडेशन पैटर्न पर आधारित मॉक पेपर व क्विज़ दें और तुरंत मूल्यांकन पाएं।'
+                      : 'Take Class 9–12 Board & JEE/NEET Foundation mock tests and chapter quizzes with instant AI grading.'}
+                  </p>
                 </div>
-                <h3 className="text-xl font-semibold text-ink tracking-[-0.025em] mt-3">
-                  {isHindi ? 'मॉडल पेपर और क्विज़' : 'Model Paper & Board Quiz'}
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed mt-2">
-                  {isHindi
-                    ? 'कक्षा 9–12 बोर्ड और JEE/NEET फाउंडेशन पैटर्न पर आधारित मॉक पेपर व क्विज़ दें और तुरंत मूल्यांकन पाएं।'
-                    : 'Take Class 9–12 Board & JEE/NEET Foundation mock tests and chapter quizzes with instant AI grading.'}
-                </p>
-              </div>
 
-              <div className="flex items-center gap-2.5">
-                <NavLink
-                  to="/dashboard/model-paper"
-                  className="flex-1 inline-flex items-center justify-between px-5 h-11 rounded-full bg-ink text-white hover:bg-black text-sm font-semibold transition-colors"
-                >
-                  <span>{isHindi ? 'मॉडल पेपर बनाएं' : 'Start Model Paper'}</span>
-                  <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-                </NavLink>
-                <NavLink
-                  to="/dashboard/quiz"
-                  className="inline-flex items-center justify-center gap-1.5 px-4 h-11 rounded-full bg-paper text-ink border border-black/10 hover:bg-black/[0.04] text-xs font-semibold transition-colors whitespace-nowrap"
-                >
-                  <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{isHindi ? 'क्विज़ दें' : 'Quiz'}</span>
-                </NavLink>
-              </div>
-            </motion.div>
+                <div className="relative z-10 flex items-center gap-2.5">
+                  <NavLink
+                    to="/dashboard/model-paper"
+                    className="flex-1 inline-flex items-center justify-between px-5 h-11 rounded-full bg-ink text-white hover:bg-black text-sm font-semibold transition-colors"
+                  >
+                    <span>{isHindi ? 'मॉडल पेपर बनाएं' : 'Start Model Paper'}</span>
+                    <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                  </NavLink>
+                  <NavLink
+                    to="/dashboard/quiz"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 h-11 rounded-full bg-paper text-ink border border-black/10 hover:bg-black/[0.04] text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{isHindi ? 'क्विज़ दें' : 'Quiz'}</span>
+                  </NavLink>
+                </div>
+              </SpotlightCard>
+            </ScrollParallaxCard>
           </div>
         </div>
       </section>
@@ -718,52 +724,136 @@ export const DashboardHome: React.FC = () => {
           </span>
         </motion.div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {supportTools.map((tool, idx) => {
+        <StaggerGrid className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {supportTools.map((tool) => {
             const Icon = tool.icon;
             return (
-              <motion.div
-                key={tool.to}
-                initial={{ opacity: 0, y: 22 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                whileHover={shouldReduceMotion ? undefined : { y: -4 }}
-                viewport={{ once: true, amount: 0.15 }}
-                transition={{
-                  duration: 0.45,
-                  delay: idx * 0.05,
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-              >
-                <NavLink
-                  to={tool.to}
-                  className="group p-5 rounded-[28px] bg-white border border-black/[0.08] hover:border-black/25 shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:shadow-[0_14px_30px_-10px_rgba(0,0,0,0.09)] transition-all flex items-center gap-4 min-h-[92px]"
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-paper border border-black/[0.06] flex items-center justify-center text-ink group-hover:bg-ink group-hover:text-white transition-all duration-300 group-hover:scale-105 shrink-0">
-                    <Icon className="w-5 h-5" aria-hidden="true" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-muted">
-                      {isHindi ? tool.metaHi : tool.metaEn}
-                    </p>
-                    <h3 className="font-semibold text-[15px] text-ink truncate mt-0.5">
-                      {isHindi ? tool.labelHi : tool.labelEn}
-                    </h3>
-                    <p className="text-xs text-slate-600 truncate mt-0.5">
-                      {isHindi ? tool.descHi : tool.descEn}
-                    </p>
-                  </div>
-                  <ArrowUpRight
-                    className="w-4 h-4 text-slate-500 group-hover:text-ink shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                    aria-hidden="true"
-                  />
-                </NavLink>
-              </motion.div>
+              <StaggerItem key={tool.to} hoverLift>
+                <SpotlightCard className="rounded-[28px]">
+                  <NavLink
+                    to={tool.to}
+                    className="relative z-10 group p-5 rounded-[28px] bg-white border border-black/[0.08] hover:border-black/25 shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:shadow-[0_14px_30px_-10px_rgba(0,0,0,0.09)] transition-all flex items-center gap-4 min-h-[92px]"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-paper border border-black/[0.06] flex items-center justify-center text-ink group-hover:bg-ink group-hover:text-white transition-all duration-300 group-hover:scale-105 shrink-0">
+                      <Icon className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium text-muted">
+                        {isHindi ? tool.metaHi : tool.metaEn}
+                      </p>
+                      <h3 className="font-semibold text-[15px] text-ink truncate mt-0.5">
+                        {isHindi ? tool.labelHi : tool.labelEn}
+                      </h3>
+                      <p className="text-xs text-slate-600 truncate mt-0.5">
+                        {isHindi ? tool.descHi : tool.descEn}
+                      </p>
+                    </div>
+                    <ArrowUpRight
+                      className="w-4 h-4 text-slate-500 group-hover:text-ink shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                      aria-hidden="true"
+                    />
+                  </NavLink>
+                </SpotlightCard>
+              </StaggerItem>
             );
           })}
-        </div>
+        </StaggerGrid>
       </section>
 
-      {/* SECTION 04: EDITORIAL DAILY NCERT CONCEPT BRIEF */}
+      {/* SECTION 04: OFFLINE REFERENCE POSTERS & PRELOADED STUDY VAULT */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium text-muted inline-flex items-center gap-1.5">
+              <WifiOff className="w-3.5 h-3.5 text-ink" aria-hidden="true" />
+              <span>
+                {isHindi
+                  ? '04 · ऑफलाइन संदर्भ पोस्टर व प्रीलोडेड लाइब्रेरी'
+                  : '04 · Offline Reference Posters & Preloaded Vault'}
+              </span>
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-semibold text-ink tracking-[-0.03em] mt-1">
+              {isHindi
+                ? 'बिना इंटरनेट के भी तुरंत रिवीज़न शीट्स'
+                : 'Zero-Internet Formula & Diagram Sheets'}
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <NavLink
+              to="/dashboard/model-paper"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white border border-black/12 hover:border-black/30 text-xs font-semibold text-ink transition-colors"
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isHindi ? 'प्रीलोडेड मॉडल पेपर्स' : 'Preloaded Papers'}</span>
+            </NavLink>
+            <NavLink
+              to="/dashboard/notes-gen"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-ink text-white hover:bg-black text-xs font-semibold transition-colors"
+            >
+              <PenTool className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isHindi ? 'प्रीलोडेड नोट्स' : 'Preloaded Notes'}</span>
+            </NavLink>
+          </div>
+        </div>
+
+        <StaggerGrid className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {OFFLINE_REFERENCE_ASSETS.map((asset) => (
+            <StaggerItem key={asset.id} hoverLift>
+              <SpotlightCard className="h-full rounded-[26px] bg-white border border-black/[0.08] hover:border-black/20 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col justify-between">
+                <div className="relative z-10">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewAsset(asset)}
+                    aria-label={isHindi ? `${asset.titleHi} देखें` : `Preview ${asset.titleEn}`}
+                    className="w-full block overflow-hidden bg-slate-950 border-b border-black/[0.06] group"
+                  >
+                    <img
+                      src={asset.fileUrl}
+                      alt={isHindi ? asset.titleHi : asset.titleEn}
+                      loading="lazy"
+                      className="w-full h-36 object-cover object-top group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  </button>
+                  <div className="p-4 space-y-1.5">
+                    <span className="inline-block text-[11px] font-mono font-semibold text-slate-600 bg-paper px-2.5 py-0.5 rounded-full border border-black/[0.06]">
+                      {asset.tag}
+                    </span>
+                    <h3 className="font-semibold text-sm text-ink leading-snug">
+                      {isHindi ? asset.titleHi : asset.titleEn}
+                    </h3>
+                    <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
+                      {isHindi ? asset.subtitleHi : asset.subtitleEn}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="relative z-10 px-4 pb-4 pt-1 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewAsset(asset)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-full bg-paper border border-black/10 hover:bg-black/[0.05] text-xs font-semibold text-ink transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{isHindi ? 'देखें' : 'Preview'}</span>
+                  </button>
+                  <a
+                    href={asset.fileUrl}
+                    download={`${asset.id}.svg`}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-full bg-ink text-white hover:bg-black text-xs font-semibold transition-colors"
+                    aria-label={isHindi ? `${asset.titleHi} डाउनलोड करें` : `Download ${asset.titleEn}`}
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{isHindi ? 'सेव' : 'Save'}</span>
+                  </a>
+                </div>
+              </SpotlightCard>
+            </StaggerItem>
+          ))}
+        </StaggerGrid>
+      </section>
+
+      {/* SECTION 05: EDITORIAL DAILY NCERT CONCEPT BRIEF */}
       <motion.section
         ref={conceptSectionRef}
         style={{ y: conceptParallaxY }}
@@ -776,8 +866,8 @@ export const DashboardHome: React.FC = () => {
         <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
           <p className="text-xs sm:text-sm font-medium text-muted">
             {isHindi
-              ? '04 · आज का NCERT कॉन्सेप्ट · कक्षा 9–12 रिवीज़न'
-              : '04 · Daily NCERT Concept · Class 9–12 Revision'}
+              ? '05 · आज का NCERT कॉन्सेप्ट · कक्षा 9–12 रिवीज़न'
+              : '05 · Daily NCERT Concept · Class 9–12 Revision'}
           </p>
 
           <div className="flex items-center gap-2">
@@ -843,6 +933,64 @@ export const DashboardHome: React.FC = () => {
           )}
         </AnimatePresence>
       </motion.section>
+
+      {/* OFFLINE REFERENCE POSTER LIGHTBOX MODAL */}
+      <AnimatePresence>
+        {previewAsset && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setPreviewAsset(null)}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={isHindi ? previewAsset.titleHi : previewAsset.titleEn}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-[28px] max-w-4xl w-full max-h-[90vh] overflow-hidden shadow-2xl border border-black/10 flex flex-col"
+            >
+              <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-black/[0.08]">
+                <div className="min-w-0">
+                  <p className="text-xs font-mono text-muted">{previewAsset.tag}</p>
+                  <h3 className="text-base font-semibold text-ink truncate">
+                    {isHindi ? previewAsset.titleHi : previewAsset.titleEn}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={previewAsset.fileUrl}
+                    download={`${previewAsset.id}.svg`}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-ink text-white hover:bg-black text-xs font-semibold transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{isHindi ? 'डाउनलोड करें' : 'Download SVG'}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewAsset(null)}
+                    aria-label={isHindi ? 'बंद करें' : 'Close preview'}
+                    className="p-2 rounded-full bg-paper hover:bg-black/[0.08] text-ink transition-colors"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <div className="p-4 sm:p-6 overflow-auto bg-slate-950 flex-1">
+                <img
+                  src={previewAsset.fileUrl}
+                  alt={isHindi ? previewAsset.titleHi : previewAsset.titleEn}
+                  className="w-full h-auto rounded-2xl mx-auto"
+                />
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

@@ -77,6 +77,38 @@ service cloud.firestore {
       data.updatedAt is number && data.updatedAt > 0;
     }
 
+    function isValidStudyVaultItem(data, itemId, userId) {
+      return data.keys().hasAll([
+        'id', 'userId', 'kind', 'title', 'payloadJson', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'userId',
+        'kind',
+        'title',
+        'subtitle',
+        'subject',
+        'classLevel',
+        'boardOrExam',
+        'chapter',
+        'payloadJson',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.id == itemId &&
+      data.userId == userId &&
+      data.kind in ['paper', 'notes', 'flashcards', 'plan', 'quiz', 'questions', 'notebook', 'documind'] &&
+      isValidString(data.title, 1, 240) &&
+      (!('subtitle' in data) || isValidString(data.subtitle, 0, 320)) &&
+      (!('subject' in data) || isValidString(data.subject, 0, 120)) &&
+      (!('classLevel' in data) || isValidString(data.classLevel, 0, 80)) &&
+      (!('boardOrExam' in data) || isValidString(data.boardOrExam, 0, 120)) &&
+      (!('chapter' in data) || isValidString(data.chapter, 0, 200)) &&
+      isValidString(data.payloadJson, 2, 300000) &&
+      data.createdAt is number && data.createdAt > 0 &&
+      data.updatedAt is number && data.updatedAt > 0;
+    }
+
     function isValidChatSession(data, sessionId) {
       return data.keys().hasOnly([
         'id',
@@ -198,6 +230,28 @@ service cloud.firestore {
           ) || isAdmin()
         );
         allow delete: if isAdmin();
+      }
+
+      // Per-user Permanent Study Vault (Model Papers, Notes, Flashcards, Quizzes, Plans, Q-Bank, Notebook)
+      match /study_vault/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(itemId) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidStudyVaultItem(request.resource.data, itemId, userId);
+        allow update: if isValidId(userId) && isValidId(itemId) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidStudyVaultItem(request.resource.data, itemId, userId) &&
+          request.resource.data.id == resource.data.id &&
+          request.resource.data.userId == resource.data.userId &&
+          request.resource.data.kind == resource.data.kind &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title', 'subtitle', 'subject', 'classLevel', 'boardOrExam', 'chapter', 'payloadJson', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(itemId) && (isOwner(userId) || isAdmin());
       }
     }
 
