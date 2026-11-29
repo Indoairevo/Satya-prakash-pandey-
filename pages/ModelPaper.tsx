@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   Play,
   FileText,
+  WifiOff,
 } from 'lucide-react';
 import { generateModelPaperStream, evaluatePaper } from '../services/geminiService';
 import { dbService } from '../services/dbService';
@@ -62,6 +63,9 @@ export const ModelPaperGenerator: React.FC = () => {
   const [timeLeft, setTimeLeft] = useState(0);
   const [isExamActive, setIsExamActive] = useState(false);
   const [cheatingWarnings, setCheatingWarnings] = useState(0);
+  const [savedPapers, setSavedPapers] = useState<ModelPaper[]>(() =>
+    dbService.getSavedModelPapers()
+  );
 
   // Results
   const [evaluating, setEvaluating] = useState(false);
@@ -128,9 +132,20 @@ export const ModelPaperGenerator: React.FC = () => {
     const cached = dbService.getSavedResult('paper', aiKey);
     if (cached) {
       setPaper(cached);
+      dbService.saveModelPaper(cached);
+      setSavedPapers(dbService.getSavedModelPapers());
       setTimeLeft(10800);
       setProgress(100);
       setQuestionsFound(25);
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setStatusAlert(
+        isHindi
+          ? 'ऑफलाइन नया पेपर नहीं बन सकता। सेव किए गए पेपर नीचे उपलब्ध हैं।'
+          : 'A new paper cannot be generated offline. Your saved papers are available below.'
+      );
       return;
     }
 
@@ -169,6 +184,8 @@ export const ModelPaperGenerator: React.FC = () => {
       if (finalData) {
         setPaper(finalData);
         dbService.saveResult('paper', aiKey, finalData);
+        dbService.saveModelPaper(finalData);
+        setSavedPapers(dbService.getSavedModelPapers());
         setTimeLeft(10800);
         setProgress(100);
       } else {
@@ -196,16 +213,34 @@ export const ModelPaperGenerator: React.FC = () => {
 
   const startExam = () => {
     setStatusAlert(null);
+    if (paper) {
+      const savedAnswers = dbService.getPaperAnswers(paper.id);
+      setAnswers(savedAnswers);
+      answersRef.current = savedAnswers;
+    }
     setIsExamActive(true);
   };
 
   const handleAnswerChange = (qId: string, value: string) => {
-    setAnswers((prev) => ({ ...prev, [qId]: value }));
+    const updatedAnswers = { ...answersRef.current, [qId]: value };
+    answersRef.current = updatedAnswers;
+    setAnswers(updatedAnswers);
+    if (paper) dbService.savePaperAnswers(paper.id, updatedAnswers);
   };
 
   const handleSubmit = useCallback(async () => {
     const latestPaper = paperRef.current;
     if (!latestPaper || isSubmittingRef.current) return;
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      dbService.savePaperAnswers(latestPaper.id, answersRef.current);
+      setStatusAlert(
+        isHindi
+          ? 'आपके उत्तर इस डिवाइस पर सेव हैं। AI मूल्यांकन के लिए इंटरनेट से जुड़कर फिर से जमा करें।'
+          : 'Your answers are saved on this device. Reconnect to the internet and submit again for AI grading.'
+      );
+      return;
+    }
 
     isSubmittingRef.current = true;
     setStatusAlert(null);
@@ -215,6 +250,7 @@ export const ModelPaperGenerator: React.FC = () => {
       const graded = await evaluatePaper(latestPaper, answersRef.current, language);
       if (graded) {
         setResult(graded);
+        dbService.savePaperAnswers(latestPaper.id, answersRef.current);
         addXP(graded.totalScore * 2);
       } else {
         setStatusAlert(
@@ -224,6 +260,7 @@ export const ModelPaperGenerator: React.FC = () => {
         );
       }
     } catch {
+      dbService.savePaperAnswers(latestPaper.id, answersRef.current);
       setStatusAlert(
         isHindi
           ? 'मूल्यांकन विफल रहा। कृपया अपना इंटरनेट जांचें और पुनः प्रयास करें।'
@@ -234,6 +271,17 @@ export const ModelPaperGenerator: React.FC = () => {
       isSubmittingRef.current = false;
     }
   }, [addXP, isHindi, language]);
+
+  const openSavedPaper = (savedPaper: ModelPaper) => {
+    setPaper(savedPaper);
+    setSubject(savedPaper.subject);
+    setLevel(savedPaper.level);
+    setBoard(savedPaper.board);
+    setAnswers(dbService.getPaperAnswers(savedPaper.id));
+    setResult(null);
+    setTimeLeft(10800);
+    setStatusAlert(null);
+  };
 
   // Dedicated auto-submit effect when exam timer hits 0 (never triggered inside a state updater)
   useEffect(() => {
@@ -805,6 +853,49 @@ export const ModelPaperGenerator: React.FC = () => {
                 <span>{t.paperEmptyCta}</span>
               </button>
             </div>
+          )}
+
+          {savedPapers.length > 0 && (
+            <section className="bg-white p-6 rounded-2xl border border-black/[0.08] space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
+                  <WifiOff className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-ink">
+                    {isHindi ? 'ऑफलाइन के लिए सेव किए गए पेपर' : 'Papers saved for offline study'}
+                  </h2>
+                  <p className="text-sm text-slate-600 mt-1">
+                    {isHindi
+                      ? 'ये पेपर इस डिवाइस पर उपलब्ध हैं। आपके लिखे उत्तर भी अपने-आप सेव होते हैं।'
+                      : 'These papers are stored on this device. Your answers are saved automatically.'}
+                  </p>
+                </div>
+              </div>
+              <div className="grid gap-2">
+                {savedPapers.map((savedPaper) => (
+                  <button
+                    key={savedPaper.id}
+                    type="button"
+                    onClick={() => openSavedPaper(savedPaper)}
+                    className="w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border border-black/[0.08] bg-paper/60 hover:bg-paper text-left transition-colors"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-ink truncate">
+                        {savedPaper.subject} · {savedPaper.level}
+                      </span>
+                      <span className="block text-xs text-slate-600 mt-0.5">
+                        {savedPaper.board} · {savedPaper.totalMarks}{' '}
+                        {isHindi ? 'अंक' : 'marks'}
+                      </span>
+                    </span>
+                    <span className="text-xs font-semibold text-ink whitespace-nowrap">
+                      {isHindi ? 'खोलें' : 'Open'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
         </div>
       )}

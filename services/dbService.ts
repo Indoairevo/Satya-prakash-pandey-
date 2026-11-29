@@ -197,5 +197,29 @@ export const dbService = {
   },
   saveModelPaper: (paper: ModelPaper) => {
     dbService.save(`paper_${paper.subject}_${paper.level}_${paper.board}`, paper);
+    const savedPapers = dbService.getSavedModelPapers();
+    dbService.save(
+      'saved_model_papers',
+      [paper, ...savedPapers.filter((saved) => saved.id !== paper.id)].slice(0, 20)
+    );
+  },
+  getSavedModelPapers: (): ModelPaper[] => {
+    const saved = dbService.get<unknown>('saved_model_papers');
+    if (!Array.isArray(saved)) return [];
+    return saved
+      .filter(
+        (paper): paper is ModelPaper =>
+          !!paper &&
+          typeof paper === 'object' &&
+          typeof (paper as ModelPaper).id === 'string' &&
+          Array.isArray((paper as ModelPaper).sections)
+      )
+      .sort((a, b) => b.createdAt - a.createdAt);
+  },
+  getPaperAnswers: (paperId: string): Record<string, string> => {
+    return dbService.get<Record<string, string>>(`paper_answers_${paperId}`) || {};
+  },
+  savePaperAnswers: (paperId: string, answers: Record<string, string>) => {
+    dbService.save(`paper_answers_${paperId}`, answers);
   }
 };
