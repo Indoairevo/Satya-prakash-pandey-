@@ -361,9 +361,9 @@ const subscriptionGrantSchema = new mongoose.Schema({
   appliedUid: { type: String },
   appliedAt: { type: Date },
 });
-const SubscriptionGrantModel: mongoose.Model<any> =
-  (mongoose.models.SubscriptionGrant as mongoose.Model<any>) ||
-  mongoose.model('SubscriptionGrant', subscriptionGrantSchema);
+const SubscriptionGrantModel = (
+  mongoose.models.SubscriptionGrant || mongoose.model('SubscriptionGrant', subscriptionGrantSchema)
+) as mongoose.Model<any>;
 
 const paymentOrderSchema = new mongoose.Schema({
   orderId: { type: String, required: true, unique: true, index: true },
