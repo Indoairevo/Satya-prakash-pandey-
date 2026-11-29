@@ -1,5 +1,6 @@
 import { EducationLevel, Question, Subject } from '../types';
 import { OFFLINE_QUESTION_BANK } from '../data/offlineQuestionBank';
+import { GENERATED_OFFLINE_QUESTIONS } from '../data/generatedOfflineQuestionBank';
 
 const shuffle = <T,>(items: T[]): T[] => {
   const copy = [...items];
@@ -15,14 +16,15 @@ export const getOfflineQuizQuestions = (
   level: EducationLevel,
   count = 10,
 ): Question[] => {
-  const bank = OFFLINE_QUESTION_BANK[subject] || [];
+  const bank = [...(OFFLINE_QUESTION_BANK[subject] || []), ...(GENERATED_OFFLINE_QUESTIONS[subject] || [])];
   const matching = bank.filter((q) => q.level === level || level === 'General Learner');
   const source = matching.length > 0 ? matching : bank;
   return shuffle(source).slice(0, count);
 };
 
 export const hasOfflineQuiz = (subject: Subject): boolean =>
-  (OFFLINE_QUESTION_BANK[subject] || []).length > 0;
+  ((OFFLINE_QUESTION_BANK[subject] || []).length + (GENERATED_OFFLINE_QUESTIONS[subject] || []).length) > 0;
 
 export const getOfflineQuizCount = (): number =>
-  Object.values(OFFLINE_QUESTION_BANK).reduce((total, questions) => total + (questions?.length || 0), 0);
+  Object.values(OFFLINE_QUESTION_BANK).reduce((total, questions) => total + (questions?.length || 0), 0) +
+  Object.values(GENERATED_OFFLINE_QUESTIONS).reduce((total, questions) => total + (questions?.length || 0), 0);
