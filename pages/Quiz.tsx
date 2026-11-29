@@ -5,6 +5,7 @@ import { fetchQuizQuestions, getQuizHint } from '../services/geminiService';
 import { dbService } from '../services/dbService';
 import { useAppContext } from '../App';
 import { MathMarkdown } from '../components/MathMarkdown';
+import { getOfflineQuizQuestions, getOfflineQuizCount } from '../services/offlineQuizService';
 import { AnswerFeedback } from '../components/AnswerFeedback';
 import {
   Trophy,
@@ -103,20 +104,38 @@ export const Quiz: React.FC = () => {
     }
 
     setGameState('loading');
-    const newQuestions = await fetchQuizQuestions(level, subj, language);
-    if (newQuestions.length > 0) {
-      dbService.saveLastQuiz(subj, level, newQuestions);
-      setQuestions(newQuestions);
+
+    // Offline-first: try the local question bank before making a network request.
+    // This keeps the quiz usable when Gemini/API access is unavailable.
+    const offlineQuestions = getOfflineQuizQuestions(subj, level, 10);
+
+    try {
+      const newQuestions = await fetchQuizQuestions(level, subj, language);
+      if (newQuestions.length > 0) {
+        dbService.saveLastQuiz(subj, level, newQuestions);
+        setQuestions(newQuestions);
+        setGameState('active');
+        initQuiz();
+        return;
+      }
+    } catch {
+      // Fall through to the local offline bank.
+    }
+
+    if (offlineQuestions.length > 0) {
+      setQuestions(offlineQuestions);
+      dbService.saveLastQuiz(subj, level, offlineQuestions);
       setGameState('active');
       initQuiz();
-    } else {
-      setGameState('subject_select');
-      setErrorMsg(
-        isHindi
-          ? 'इस विषय के लिए प्रश्न अभी उपलब्ध नहीं हैं। कृपया कोई अन्य विषय या कक्षा चुनें।'
-          : 'Questions are temporarily unavailable for this combination. Please try another subject or class.'
-      );
+      return;
     }
+
+    setGameState('subject_select');
+    setErrorMsg(
+      isHindi
+        ? 'इस विषय के लिए ऑफलाइन प्रश्न उपलब्ध नहीं हैं। कृपया इंटरनेट से पुनः प्रयास करें।'
+        : 'No offline questions are available for this combination. Please connect to the internet and try again.'
+    );
   };
 
   const handleAnswer = (optionIndex: number) => {
