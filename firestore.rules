@@ -1,0 +1,265 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.phone_number != null
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Admin access is determined strictly via Firebase Auth custom claims
+    // or membership in the /admins/{uid} directory (zero hardcoded personal emails).
+    function hasAdminClaim() {
+      return request.auth != null && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'admin'
+      );
+    }
+
+    function isAdmin() {
+      return hasAdminClaim() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasOnly([
+        'id',
+        'name',
+        'email',
+        'phone',
+        'picture',
+        'educationLevel',
+        'level',
+        'points',
+        'streak',
+        'joinedAt',
+        'badges',
+        'progress',
+        'updatedAt'
+      ]) &&
+      data.id == uid &&
+      isValidString(data.name, 1, 120) &&
+      isValidString(data.email, 0, 200) &&
+      (!('phone' in data) || isValidString(data.phone, 0, 32)) &&
+      (!('picture' in data) || isValidString(data.picture, 0, 500)) &&
+      isValidString(data.educationLevel, 1, 80) &&
+      (!('level' in data) || isValidString(data.level, 0, 80)) &&
+      data.points is number && data.points >= 0 && data.points <= 10000000 &&
+      data.streak is number && data.streak >= 0 && data.streak <= 100000 &&
+      isValidString(data.joinedAt, 4, 64) &&
+      (!('badges' in data) || (data.badges is list && data.badges.size() <= 100)) &&
+      (!('progress' in data) || data.progress is map) &&
+      (!('updatedAt' in data) || (data.updatedAt is number && data.updatedAt > 0));
+    }
+
+    function isValidDailyUsage(data, dateKey) {
+      return data.keys().hasOnly(['dateKey', 'count', 'updatedAt']) &&
+      data.dateKey == dateKey &&
+      isValidString(data.dateKey, 8, 16) &&
+      data.count is number && data.count >= 0 && data.count <= 10000 &&
+      data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    function isValidChatSession(data, sessionId) {
+      return data.keys().hasOnly([
+        'id',
+        'userId',
+        'title',
+        'model',
+        'updatedAt',
+        'messages'
+      ]) &&
+      data.id == sessionId &&
+      isValidId(data.userId) &&
+      isValidString(data.title, 1, 200) &&
+      isValidString(data.model, 1, 80) &&
+      data.updatedAt is number && data.updatedAt > 0 &&
+      data.messages is list && data.messages.size() <= 100;
+    }
+
+    function isValidNewsItem(data, newsId) {
+      return data.keys().hasOnly([
+        'id',
+        'title',
+        'summary',
+        'category',
+        'imageUrl',
+        'date',
+        'timestamp',
+        'url',
+        'sourceName',
+        'titleHi',
+        'summaryHi',
+        'takeaways',
+        'takeawaysHi',
+        'readingTimeMinutes',
+        'updatedAt'
+      ]) &&
+      data.id == newsId &&
+      isValidString(data.title, 1, 300) &&
+      isValidString(data.summary, 1, 4000) &&
+      isValidString(data.category, 1, 50) &&
+      data.timestamp is number && data.timestamp > 0;
+    }
+
+    function isValidQuizRecord(data, quizId) {
+      return data.keys().hasOnly([
+        'id',
+        'subject',
+        'level',
+        'timestamp',
+        'questions'
+      ]) &&
+      data.id == quizId &&
+      isValidString(data.subject, 1, 100) &&
+      isValidString(data.level, 1, 60) &&
+      data.timestamp is number && data.timestamp > 0 &&
+      data.questions is list && data.questions.size() <= 200;
+    }
+
+    function isValidFactItem(data, factId) {
+      return data.keys().hasOnly([
+        'id',
+        'subject',
+        'content',
+        'level',
+        'timestamp'
+      ]) &&
+      data.id == factId &&
+      isValidString(data.subject, 1, 100) &&
+      isValidString(data.content, 1, 4000) &&
+      isValidString(data.level, 1, 60);
+    }
+
+    // Learner Profiles
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(request.resource.data, userId) &&
+        request.resource.data.points == 100 &&
+        request.resource.data.streak == 1 &&
+        (!('badges' in request.resource.data) || request.resource.data.badges.size() == 0) &&
+        (
+          (request.auth.token.email != null && request.resource.data.email == request.auth.token.email) ||
+          (request.auth.token.phone_number != null && request.resource.data.email == '')
+        );
+      allow update: if isValidId(userId) && (
+        (
+          isOwner(userId) &&
+          isValidUserProfile(request.resource.data, userId) &&
+          request.resource.data.id == resource.data.id &&
+          request.resource.data.email == resource.data.email &&
+          request.resource.data.joinedAt == resource.data.joinedAt &&
+          request.resource.data.points == resource.data.points &&
+          request.resource.data.streak == resource.data.streak &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'phone', 'picture', 'educationLevel', 'level', 'updatedAt'
+          ])
+        ) || (
+          isAdmin() &&
+          isValidUserProfile(request.resource.data, userId)
+        )
+      );
+      allow delete: if isAdmin();
+
+      // Per-user Daily Usage Counter (monotonically increasing for owners, full control for admins)
+      match /daily_usage/{dateKey} {
+        allow get: if isValidId(userId) && isValidId(dateKey) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(dateKey) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidDailyUsage(request.resource.data, dateKey);
+        allow update: if isValidId(userId) && isValidId(dateKey) && (
+          (
+            isOwner(userId) &&
+            exists(/databases/$(database)/documents/users/$(userId)) &&
+            isValidDailyUsage(request.resource.data, dateKey) &&
+            request.resource.data.dateKey == resource.data.dateKey &&
+            request.resource.data.count >= resource.data.count
+          ) || isAdmin()
+        );
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Private AI Chat Sessions
+    match /edusphere_chat_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && (
+        (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin()
+      );
+      allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(sessionId) && isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        isValidChatSession(request.resource.data, sessionId);
+      allow update: if isValidId(sessionId) && isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.userId == resource.data.userId &&
+        request.resource.data.id == resource.data.id &&
+        isValidChatSession(request.resource.data, sessionId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'model', 'updatedAt', 'messages'
+        ]);
+      allow delete: if isValidId(sessionId) && (
+        (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin()
+      );
+    }
+
+    // Shared News Feed (read-only for learners, admin-managed)
+    match /edusphere_news/{newsId} {
+      allow get: if isValidId(newsId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(newsId) && isAdmin() && isValidNewsItem(request.resource.data, newsId);
+      allow delete: if isValidId(newsId) && isAdmin();
+    }
+
+    // Shared Quizzes (read-only for learners, admin-managed)
+    match /edusphere_quizzes/{quizId} {
+      allow get: if isValidId(quizId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(quizId) && isAdmin() && isValidQuizRecord(request.resource.data, quizId);
+      allow delete: if isValidId(quizId) && isAdmin();
+    }
+
+    // Shared Learning Facts (read-only for learners, admin-managed)
+    match /edusphere_facts/{factId} {
+      allow get: if isValidId(factId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(factId) && isAdmin() && isValidFactItem(request.resource.data, factId);
+      allow delete: if isValidId(factId) && isAdmin();
+    }
+
+    // Admin Role Directory (writable strictly via Firebase Custom Claim admin == true)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminId) && hasAdminClaim() &&
+        request.resource.data.keys().hasOnly(['role', 'grantedAt']) &&
+        request.resource.data.role == 'admin';
+      allow delete: if isValidId(adminId) && hasAdminClaim();
+    }
+
+    // Default Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

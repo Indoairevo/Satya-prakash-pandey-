@@ -1,130 +1,66 @@
-
-import React, { useState, createContext, useContext, useEffect } from 'react';
-import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { Landing } from './pages/Landing';
-import { Register } from './pages/Register';
-import { Layout } from './components/Layout';
-import { DashboardHome } from './pages/DashboardHome';
-import { News } from './pages/News';
-import { Learn } from './pages/Learn';
-import { DeepDive } from './pages/DeepDive';
-import { Quiz } from './pages/Quiz';
-import { Chatbot } from './pages/Chatbot';
-import { DoubtChat } from './pages/DoubtChat';
-import { Competition } from './pages/Competition';
-import { Notebook } from './pages/Notebook';
-import { DocuMind } from './pages/DocuMind';
-import { CareerCompass } from './pages/CareerCompass';
-import { MindMap } from './pages/MindMap';
-import { StudyPlanner } from './pages/StudyPlanner';
-import { GeoQuest } from './pages/GeoQuest';
-import { CodeLab } from './pages/CodeLab';
-import { NotebookLM } from './pages/NotebookLM';
-import { LinguaSphere } from './pages/LinguaSphere';
-import { GlobalSearch } from './pages/GlobalSearch';
-import { AudioStudio } from './pages/AudioStudio';
-import { LiveTutor } from './pages/LiveTutor';
-import { CinematicStudio } from './pages/CinematicStudio';
-import { ScholarLens } from './pages/ScholarLens';
-import { ScholarSlides } from './pages/ScholarSlides';
-import { CloudNode } from './pages/CloudNode';
-import { DataSheet } from './pages/DataSheet';
-import { CinemaHub } from './pages/CinemaHub';
-import { StudyBuddy } from './pages/StudyBuddy';
-import { NotesGenerator } from './pages/NotesGenerator';
-import { QuestionGenerator } from './pages/QuestionGenerator';
-import { ModelPaperGenerator } from './pages/ModelPaper';
-import { Flashcards } from './pages/Flashcards';
-import { FocusMode } from './pages/FocusMode';
-import { AdminDashboard } from './pages/AdminDashboard';
+import React, { useState, createContext, useContext, useEffect, Suspense, lazy } from 'react';
+import { HashRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { MotionConfig } from 'motion/react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { User, Language } from './types';
-import { getCurrentUser } from './services/authService';
+import {
+  subscribeToAuthState,
+  awardServerXP,
+  authFetch,
+  isPendingEmailSignInLink,
+} from './services/authService';
+import { APP_TRANSLATIONS } from './translations';
+import { identifyTelemetryUser } from './services/telemetryService';
 
-export const TRANSLATIONS = {
-  en: {
-    dashboard: "Dashboard",
-    news: "News Feed",
-    learn: "Fact Zone",
-    deepDive: "Deep Knowledge",
-    quiz: "Quiz Hub",
-    chat: "AI Tutor",
-    competition: "Competition Prep",
-    notebook: "My Notebook",
-    documind: "DocuMind",
-    career: "Career Compass",
-    mindmap: "Mind Map",
-    planner: "Study Planner",
-    geoquest: "GeoQuest",
-    logout: "Logout",
-    welcome: "Welcome back",
-    progress: "Your Progress",
-    streak: "Streak",
-    points: "XP",
-    hours: "Hours",
-    accuracy: "Accuracy",
-    international: "International",
-    national: "National",
-    refresh: "Refresh",
-    startQuiz: "Start Quiz",
-    continue: "Continue Learning",
-    search: "Search...",
-    askDoubt: "Ask a doubt...",
-    speak: "Speak",
-    generateVideo: "Generate Video",
-    generateImage: "Generate Image",
-    textMode: "Text Mode",
-    loading: "Loading...",
-    class: "Class",
-    notes: "Notes",
-    strategy: "Strategy",
-    saveNote: "Save to Notebook"
-  },
-  hi: {
-    dashboard: "डैशबोर्ड",
-    news: "समाचार फ़ीड",
-    learn: "तथ्य क्षेत्र",
-    deepDive: "गहरा ज्ञान",
-    quiz: "क्विज़ हब",
-    chat: "AI शिक्षक",
-    competition: "प्रतियोगिता परीक्षा",
-    notebook: "मेरी नोटबुक",
-    documind: "डोक्यू-माइंड",
-    career: "करियर कम्पास",
-    mindmap: "माइंड मैप",
-    planner: "अध्ययन योजना",
-    geoquest: "जियो-क्वेस्ट",
-    logout: "लॉग आउट",
-    welcome: "वापसी पर स्वागत है",
-    progress: "आपकी प्रगति",
-    streak: "लगातार",
-    points: "अंक",
-    hours: "घंटे",
-    accuracy: "सटीकता",
-    international: "अंतर्राष्ट्रीय",
-    national: "राष्ट्रीय (भारत)",
-    refresh: "ताज़ा करें",
-    startQuiz: "क्विज़ शुरू करें",
-    continue: "पढ़ना जारी रखें",
-    search: "खोजें...",
-    askDoubt: "अपना प्रश्न पूछें...",
-    speak: "बोलें",
-    generateVideo: "वीडियो बनाएं",
-    generateImage: "चित्र बनाएं",
-    textMode: "टेक्स्ट मोड",
-    loading: "लोड हो रहा है...",
-    class: "कक्षा",
-    notes: "नोट्स",
-    strategy: "रणनीति",
-    saveNote: "नोटबुक में सहेजें"
-  }
-};
+// Code-split every route into its own chunk so Landing loads fast on 4G Android devices
+const Landing = lazy(() => import('./pages/Landing').then((m) => ({ default: m.Landing })));
+const Register = lazy(() => import('./pages/Register').then((m) => ({ default: m.Register })));
+const Layout = lazy(() => import('./components/Layout').then((m) => ({ default: m.Layout })));
+const DashboardHome = lazy(() => import('./pages/DashboardHome').then((m) => ({ default: m.DashboardHome })));
+const News = lazy(() => import('./pages/News').then((m) => ({ default: m.News })));
+const Learn = lazy(() => import('./pages/Learn').then((m) => ({ default: m.Learn })));
+const DeepDive = lazy(() => import('./pages/DeepDive').then((m) => ({ default: m.DeepDive })));
+const Quiz = lazy(() => import('./pages/Quiz').then((m) => ({ default: m.Quiz })));
+const Chatbot = lazy(() => import('./pages/Chatbot').then((m) => ({ default: m.Chatbot })));
+const DoubtChat = lazy(() => import('./pages/DoubtChat').then((m) => ({ default: m.DoubtChat })));
+const Competition = lazy(() => import('./pages/Competition').then((m) => ({ default: m.Competition })));
+const Notebook = lazy(() => import('./pages/Notebook').then((m) => ({ default: m.Notebook })));
+const DocuMind = lazy(() => import('./pages/DocuMind').then((m) => ({ default: m.DocuMind })));
+const CareerCompass = lazy(() => import('./pages/CareerCompass').then((m) => ({ default: m.CareerCompass })));
+const MindMap = lazy(() => import('./pages/MindMap').then((m) => ({ default: m.MindMap })));
+const StudyPlanner = lazy(() => import('./pages/StudyPlanner').then((m) => ({ default: m.StudyPlanner })));
+const GeoQuest = lazy(() => import('./pages/GeoQuest').then((m) => ({ default: m.GeoQuest })));
+const CodeLab = lazy(() => import('./pages/CodeLab').then((m) => ({ default: m.CodeLab })));
+const NotebookLM = lazy(() => import('./pages/NotebookLM').then((m) => ({ default: m.NotebookLM })));
+const LinguaSphere = lazy(() => import('./pages/LinguaSphere').then((m) => ({ default: m.LinguaSphere })));
+const GlobalSearch = lazy(() => import('./pages/GlobalSearch').then((m) => ({ default: m.GlobalSearch })));
+const AudioStudio = lazy(() => import('./pages/AudioStudio').then((m) => ({ default: m.AudioStudio })));
+const LiveTutor = lazy(() => import('./pages/LiveTutor').then((m) => ({ default: m.LiveTutor })));
+const CinematicStudio = lazy(() => import('./pages/CinematicStudio').then((m) => ({ default: m.CinematicStudio })));
+const ScholarLens = lazy(() => import('./pages/ScholarLens').then((m) => ({ default: m.ScholarLens })));
+const ScholarSlides = lazy(() => import('./pages/ScholarSlides').then((m) => ({ default: m.ScholarSlides })));
+const CloudNode = lazy(() => import('./pages/CloudNode').then((m) => ({ default: m.CloudNode })));
+const DataSheet = lazy(() => import('./pages/DataSheet').then((m) => ({ default: m.DataSheet })));
+const CinemaHub = lazy(() => import('./pages/CinemaHub').then((m) => ({ default: m.CinemaHub })));
+const StudyBuddy = lazy(() => import('./pages/StudyBuddy').then((m) => ({ default: m.StudyBuddy })));
+const NotesGenerator = lazy(() => import('./pages/NotesGenerator').then((m) => ({ default: m.NotesGenerator })));
+const QuestionGenerator = lazy(() => import('./pages/QuestionGenerator').then((m) => ({ default: m.QuestionGenerator })));
+const ModelPaperGenerator = lazy(() => import('./pages/ModelPaper').then((m) => ({ default: m.ModelPaperGenerator })));
+const Flashcards = lazy(() => import('./pages/Flashcards').then((m) => ({ default: m.Flashcards })));
+const FocusMode = lazy(() => import('./pages/FocusMode').then((m) => ({ default: m.FocusMode })));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const ComingSoon = lazy(() => import('./pages/ComingSoon').then((m) => ({ default: m.ComingSoon })));
+const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m.NotFound })));
+
+export const TRANSLATIONS = APP_TRANSLATIONS;
+export type TranslationMap = Record<keyof typeof TRANSLATIONS.en, string>;
 
 interface AppContextType {
   user: User | null;
   setUser: React.Dispatch<React.SetStateAction<User | null>>;
   language: Language;
   setLanguage: React.Dispatch<React.SetStateAction<Language>>;
-  t: typeof TRANSLATIONS.en;
+  t: TranslationMap;
   addXP: (amount: number) => void;
 }
 
@@ -136,68 +72,391 @@ export const useAppContext = () => {
   return context;
 };
 
-const App: React.FC = () => {
-  const [user, setUser] = useState<User | null>(null);
-  const [language, setLanguage] = useState<Language>('en');
+const RouteLoader: React.FC = () => (
+  <div
+    className="min-h-[60dvh] bg-paper flex flex-col items-center justify-center gap-3 p-6"
+    role="status"
+    aria-label="Loading page"
+  >
+    <div className="w-8 h-8 rounded-full border-2 border-ink border-t-transparent animate-spin" />
+    <span className="text-sm font-medium text-slate-600">लोड हो रहा है... / Loading...</span>
+  </div>
+);
+
+/**
+ * Shared server-verified admin hook used by both AdminRoute and ComingSoonRoute.
+ * Always consults /api/auth/me as the single authoritative source (supporting custom claims,
+ * /admins directory, and backend admin allowlist consistently).
+ */
+const useVerifiedAdmin = () => {
+  const { user, setUser } = useAppContext();
+  const [status, setStatus] = useState<'checking' | 'allowed' | 'denied'>('checking');
 
   useEffect(() => {
-      const loggedUser = getCurrentUser();
-      if (loggedUser) setUser(loggedUser);
+    let cancelled = false;
+    if (!user) {
+      setStatus('denied');
+      return;
+    }
+
+    setStatus('checking');
+    authFetch('/api/auth/me')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const allowed = data?.isAdmin === true;
+        setStatus(allowed ? 'allowed' : 'denied');
+        if (allowed && !user.isAdmin) {
+          setUser((prev) => (prev && prev.id === user.id ? { ...prev, isAdmin: true } : prev));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setStatus('denied');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  return status;
+};
+
+const AdminRoute: React.FC<{ children: React.ReactNode; showLabBanner?: boolean }> = ({
+  children,
+  showLabBanner = false,
+}) => {
+  const status = useVerifiedAdmin();
+  const navigate = useNavigate();
+
+  if (status === 'checking') {
+    return <RouteLoader />;
+  }
+
+  if (status !== 'allowed') {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  if (!showLabBanner) {
+    return <>{children}</>;
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-night-2 text-white border border-white/10 text-xs">
+        <span>Admin-Only Lab · Hidden from student interface</span>
+        <button
+          type="button"
+          onClick={() => navigate('/dashboard/admin')}
+          className="font-semibold text-white underline underline-offset-4 hover:opacity-80 transition-opacity whitespace-nowrap shrink-0"
+        >
+          Back to Admin Console
+        </button>
+      </div>
+      {children}
+    </div>
+  );
+};
+
+const ComingSoonRoute: React.FC<{ featureKey: string; children: React.ReactNode }> = ({
+  featureKey,
+  children,
+}) => {
+  const status = useVerifiedAdmin();
+  const navigate = useNavigate();
+
+  if (status === 'checking') {
+    return <RouteLoader />;
+  }
+
+  if (status === 'allowed') {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-night-2 text-white border border-white/10 text-xs">
+          <span>Admin Preview · Students currently see "Coming Soon" for this route</span>
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard/admin')}
+            className="font-semibold text-white underline underline-offset-4 hover:opacity-80 transition-opacity whitespace-nowrap shrink-0"
+          >
+            Back to Admin Console
+          </button>
+        </div>
+        {children}
+      </div>
+    );
+  }
+
+  return <ComingSoon featureKey={featureKey} />;
+};
+
+const App: React.FC = () => {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [language, setLanguage] = useState<Language>('hi');
+
+  useEffect(() => {
+    document.documentElement.lang = language === 'hi' ? 'hi' : 'en';
+  }, [language]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToAuthState((authedUser) => {
+      setUser(authedUser);
+      identifyTelemetryUser(authedUser);
+      setAuthReady(true);
+    });
+    return () => unsubscribe();
   }, []);
 
   const addXP = (amount: number) => {
-    if (user) {
-        const updatedUser = { ...user, points: user.points + amount };
-        setUser(updatedUser);
-    }
+    if (!amount || !Number.isFinite(amount) || amount <= 0) return;
+    const activeUid = user?.id;
+    if (!activeUid) return;
+
+    void awardServerXP(amount).then((serverProgress) => {
+      if (!serverProgress) return;
+      setUser((prev) => {
+        if (!prev || prev.id !== activeUid) return prev;
+        return {
+          ...prev,
+          points: serverProgress.points,
+          streak: serverProgress.streak,
+          badges: serverProgress.badges,
+        };
+      });
+    });
   };
 
-  const value = { user, setUser, language, setLanguage, t: TRANSLATIONS[language], addXP };
+  const value: AppContextType = {
+    user,
+    setUser,
+    language,
+    setLanguage,
+    t: TRANSLATIONS[language],
+    addXP,
+  };
+  const hasPendingEmailLink = !user && isPendingEmailSignInLink();
 
   return (
-    <AppContext.Provider value={value}>
-      <HashRouter>
-        <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/dashboard" element={user ? <Layout /> : <Navigate to="/register" />}>
-            <Route index element={<DashboardHome />} />
-            <Route path="news" element={<News />} />
-            <Route path="learn" element={<Learn />} />
-            <Route path="deep-dive" element={<DeepDive />} />
-            <Route path="quiz" element={<Quiz />} />
-            <Route path="chat" element={<Chatbot />} />
-            <Route path="doubt-chat" element={<DoubtChat />} />
-            <Route path="competition" element={<Competition />} />
-            <Route path="notebook" element={<Notebook />} />
-            <Route path="documind" element={<DocuMind />} />
-            <Route path="career" element={<CareerCompass />} />
-            <Route path="codelab" element={<CodeLab />} />
-            <Route path="mindmap" element={<MindMap />} />
-            <Route path="planner" element={<StudyPlanner />} />
-            <Route path="geoquest" element={<GeoQuest />} />
-            <Route path="notebooklm" element={<NotebookLM />} />
-            <Route path="linguasphere" element={<LinguaSphere />} />
-            <Route path="globalsearch" element={<GlobalSearch />} />
-            <Route path="audiostudio" element={<AudioStudio />} />
-            <Route path="livetutor" element={<LiveTutor />} />
-            <Route path="cinematicstudio" element={<CinematicStudio />} />
-            <Route path="scholarlens" element={<ScholarLens />} />
-            <Route path="scholarslides" element={<ScholarSlides />} />
-            <Route path="cloudnode" element={<CloudNode />} />
-            <Route path="datasheet" element={<DataSheet />} />
-            <Route path="cinema" element={<CinemaHub />} />
-            <Route path="study-buddy" element={<StudyBuddy />} />
-            <Route path="notes-gen" element={<NotesGenerator />} />
-            <Route path="questions-gen" element={<QuestionGenerator />} />
-            <Route path="model-paper" element={<ModelPaperGenerator />} />
-            <Route path="flashcards" element={<Flashcards />} />
-            <Route path="focus" element={<FocusMode />} />
-            <Route path="admin" element={<AdminDashboard />} />
-          </Route>
-        </Routes>
-      </HashRouter>
-    </AppContext.Provider>
+    <MotionConfig reducedMotion="user">
+      <ErrorBoundary>
+        <AppContext.Provider value={value}>
+          <HashRouter>
+            <Suspense fallback={<RouteLoader />}>
+              <Routes>
+                <Route
+                  path="/"
+                  element={hasPendingEmailLink ? <Navigate to="/register" replace /> : <Landing />}
+                />
+                <Route path="/register" element={<Register />} />
+                <Route
+                  path="/dashboard"
+                  element={
+                    !authReady ? (
+                      <div className="min-h-dvh bg-paper flex items-center justify-center">
+                        <div className="w-8 h-8 rounded-full border-2 border-ink border-t-transparent animate-spin" />
+                      </div>
+                    ) : user ? (
+                      <Layout />
+                    ) : (
+                      <Navigate to="/register" replace />
+                    )
+                  }
+                >
+                  {/* BUCKET 1: LIVE STUDENT WORKSPACE (3 Hero + 6 Support) */}
+                  <Route index element={<DashboardHome />} />
+                  <Route path="documind" element={<DocuMind />} />
+                  <Route path="doubt-chat" element={<DoubtChat />} />
+                  <Route path="study-buddy" element={<StudyBuddy />} />
+                  <Route path="model-paper" element={<ModelPaperGenerator />} />
+                  <Route path="quiz" element={<Quiz />} />
+                  <Route path="flashcards" element={<Flashcards />} />
+                  <Route path="planner" element={<StudyPlanner />} />
+                  <Route path="notes-gen" element={<NotesGenerator />} />
+                  <Route path="notebook" element={<Notebook />} />
+                  <Route path="questions-gen" element={<QuestionGenerator />} />
+                  <Route path="focus" element={<FocusMode />} />
+
+                  {/* BUCKET 2: COMING SOON */}
+                  <Route
+                    path="livetutor"
+                    element={
+                      <ComingSoonRoute featureKey="livetutor">
+                        <LiveTutor />
+                      </ComingSoonRoute>
+                    }
+                  />
+                  <Route
+                    path="scholarlens"
+                    element={
+                      <ComingSoonRoute featureKey="scholarlens">
+                        <ScholarLens />
+                      </ComingSoonRoute>
+                    }
+                  />
+                  <Route
+                    path="competition"
+                    element={
+                      <ComingSoonRoute featureKey="competition">
+                        <Competition />
+                      </ComingSoonRoute>
+                    }
+                  />
+                  <Route
+                    path="mindmap"
+                    element={
+                      <ComingSoonRoute featureKey="mindmap">
+                        <MindMap />
+                      </ComingSoonRoute>
+                    }
+                  />
+                  <Route
+                    path="career"
+                    element={
+                      <ComingSoonRoute featureKey="career">
+                        <CareerCompass />
+                      </ComingSoonRoute>
+                    }
+                  />
+
+                  {/* BUCKET 3: HARD ADMIN-ONLY LOCK */}
+                  <Route
+                    path="cinematicstudio"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <CinematicStudio />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="audiostudio"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <AudioStudio />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="codelab"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <CodeLab />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="geoquest"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <GeoQuest />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="cinema"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <CinemaHub />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="news"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <News />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="learn"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <Learn />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="deep-dive"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <DeepDive />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="chat"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <Chatbot />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="notebooklm"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <NotebookLM />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="linguasphere"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <LinguaSphere />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="globalsearch"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <GlobalSearch />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="scholarslides"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <ScholarSlides />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="cloudnode"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <CloudNode />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="datasheet"
+                    element={
+                      <AdminRoute showLabBanner>
+                        <DataSheet />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="admin"
+                    element={
+                      <AdminRoute>
+                        <AdminDashboard />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route path="*" element={<NotFound />} />
+                </Route>
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </Suspense>
+          </HashRouter>
+        </AppContext.Provider>
+      </ErrorBoundary>
+    </MotionConfig>
   );
 };
 

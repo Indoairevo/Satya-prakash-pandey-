@@ -1,16 +1,21 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { BookOpen, Sparkles, Loader2, ChevronRight, GraduationCap, ArrowRight, BrainCircuit, CheckCircle, PlayCircle } from 'lucide-react';
 import { generateStudyBuddyLesson } from '../services/geminiService';
 import { dbService } from '../services/dbService';
 import { useAppContext } from '../App';
+import { MathMarkdown } from '../components/MathMarkdown';
 
 export const StudyBuddy: React.FC = () => {
     const { language, user, addXP } = useAppContext();
+    const location = useLocation();
     const [topic, setTopic] = useState('');
     const [loading, setLoading] = useState(false);
     const [lesson, setLesson] = useState<any>(null);
     const [activePart, setActivePart] = useState(0);
+    const [masteredToast, setMasteredToast] = useState<string | null>(null);
+    const initialHandledRef = useRef(false);
 
     const handleLearn = async (overrideTopic?: string) => {
         const finalTopic = overrideTopic || topic;
@@ -19,6 +24,9 @@ export const StudyBuddy: React.FC = () => {
         setLesson(null);
         setActivePart(0);
 
+        if (overrideTopic) {
+            setTopic(overrideTopic);
+        }
         try {
             const data = await generateStudyBuddyLesson(finalTopic, user?.educationLevel || 'Class 10', language);
             setLesson(data);
@@ -30,6 +38,15 @@ export const StudyBuddy: React.FC = () => {
         }
     };
 
+    useEffect(() => {
+        const initialMessage = (location.state as { initialMessage?: string } | null)?.initialMessage;
+        if (initialMessage && !initialHandledRef.current) {
+            initialHandledRef.current = true;
+            setTopic(initialMessage);
+            void handleLearn(initialMessage);
+        }
+    }, [location.state]);
+
     const markMastered = () => {
         if (!lesson) return;
         const p = dbService.getProgress();
@@ -38,8 +55,11 @@ export const StudyBuddy: React.FC = () => {
             dbService.saveProgress(p);
             addXP(250);
             dbService.trackActivity(`Mastered ${lesson.title}`);
+            setMasteredToast(`"${lesson.title}" marked as Mastered! +250 XP earned.`);
+        } else {
+            setMasteredToast(`"${lesson.title}" is already in your mastered topics.`);
         }
-        alert("Topic marked as Mastered! +250 XP earned.");
+        setTimeout(() => setMasteredToast(null), 4000);
     };
 
     return (
@@ -109,7 +129,7 @@ export const StudyBuddy: React.FC = () => {
                             </div>
                             <h3 className="text-4xl md:text-5xl font-black text-slate-900 mb-8 leading-tight tracking-tighter">{lesson.title}</h3>
                             <div className="prose prose-lg md:prose-xl max-w-none text-slate-700 leading-relaxed font-medium">
-                                {lesson.explanation}
+                                <MathMarkdown content={String(lesson.explanation || '')} />
                             </div>
                         </div>
 
@@ -119,7 +139,7 @@ export const StudyBuddy: React.FC = () => {
                                 Key Concepts <div className="h-px bg-slate-100 flex-1" />
                             </h4>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                {lesson.parts.map((p: string, i: number) => (
+                                {(Array.isArray(lesson.parts) ? lesson.parts : []).map((p: string, i: number) => (
                                     <div 
                                         key={i} 
                                         onClick={() => setActivePart(i)}
@@ -157,6 +177,12 @@ export const StudyBuddy: React.FC = () => {
                                 <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Completion Reward</span>
                             </div>
                         </div>
+                        {masteredToast && (
+                            <div className="mt-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold flex items-center gap-2">
+                                <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
+                                <span>{masteredToast}</span>
+                            </div>
+                        )}
                     </div>
 
                     {/* Follow-up Topics */}
@@ -165,7 +191,7 @@ export const StudyBuddy: React.FC = () => {
                             Explore Deeper <div className="h-px bg-slate-200 flex-1" />
                         </h4>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                            {lesson.followUps.map((f: string, i: number) => (
+                            {(Array.isArray(lesson.followUps) ? lesson.followUps : []).map((f: string, i: number) => (
                                 <button 
                                     key={i} 
                                     onClick={() => handleLearn(f)} 

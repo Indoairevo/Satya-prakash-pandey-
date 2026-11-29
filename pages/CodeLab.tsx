@@ -4,6 +4,8 @@ import { analyzeCode } from '../services/geminiService';
 import { dbService } from '../services/dbService';
 import { CodeSnippet } from '../types';
 import { Terminal, Play, Bug, RefreshCw, Copy, Check, ChevronRight, Code, Loader2 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 export const CodeLab: React.FC = () => {
     const { language } = useAppContext();
@@ -89,7 +91,7 @@ export const CodeLab: React.FC = () => {
                  {/* Input Editor */}
                  <div className="flex-1 flex flex-col gap-4">
                      <div className="flex gap-2 p-1 bg-slate-100 rounded-lg w-fit">
-                         <button onClick={() => setMode('explain')} className={`px-4 py-2 rounded-md text-sm font-bold transition-all ${mode === 'explain' ? 'bg-white shadow text-indigo-600' : 'text-slate-50'}`}>Explain</button>
+                         <button onClick={() => setMode('explain')} className={`px-4 py-2 rounded-md text-sm font-bold transition-all ${mode === 'explain' ? 'bg-white shadow text-indigo-600' : 'text-slate-500'}`}>Explain</button>
                          <button onClick={() => setMode('debug')} className={`px-4 py-2 rounded-md text-sm font-bold transition-all ${mode === 'debug' ? 'bg-white shadow text-indigo-600' : 'text-slate-500'}`}>Debug</button>
                          <button onClick={() => setMode('convert')} className={`px-4 py-2 rounded-md text-sm font-bold transition-all ${mode === 'convert' ? 'bg-white shadow text-indigo-600' : 'text-slate-500'}`}>Convert</button>
                      </div>
@@ -143,7 +145,7 @@ export const CodeLab: React.FC = () => {
                              ) : result ? (
                                  <>
                                     <div className="prose prose-sm max-w-none text-slate-600 font-sans border-b border-slate-100 pb-4">
-                                        <div dangerouslySetInnerHTML={{ __html: result.explanation.replace(/\n/g, '<br/>') }} />
+                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{result.explanation}</ReactMarkdown>
                                     </div>
                                     <div className="bg-slate-900 rounded-xl p-4 overflow-x-auto relative group">
                                         <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-white/10 px-2 py-1 rounded text-[10px] text-white font-sans">{result.language}</div>

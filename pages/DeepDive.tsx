@@ -6,6 +6,7 @@ import { fetchDeepDiveArticle, getGeminiResponse } from '../services/geminiServi
 import { dbService } from '../services/dbService';
 import { SAVED_ARTICLES } from '../data/permanentDB';
 import { Search, Loader2, Sparkles, PlusCircle } from 'lucide-react';
+import DOMPurify from 'dompurify';
 import { useAppContext } from '../App';
 
 const ARTICLE_TITLES = Object.values(SAVED_ARTICLES)
@@ -205,7 +206,7 @@ export const DeepDive: React.FC = () => {
                   ))}
                 </div>
                 <h3 className="text-4xl md:text-5xl font-black mb-10 text-slate-900 leading-tight">{article.title}</h3>
-                <div className="prose prose-lg prose-indigo max-w-none text-slate-700 leading-relaxed font-serif" dangerouslySetInnerHTML={{ __html: article.content + extraContent }} />
+                <div className="prose prose-lg prose-indigo max-w-none text-slate-700 leading-relaxed font-serif" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(article.content + extraContent) }} />
                 
                 {!extending && (
                     <div className="mt-16 flex flex-col items-center">

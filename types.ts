@@ -3,9 +3,11 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  password?: string;
+  phone?: string;
   picture?: string;
+  isAdmin?: boolean;
   educationLevel: string;
+  level?: string;
   points: number;
   streak: number;
   joinedAt: string;
@@ -41,6 +43,12 @@ export interface NewsItem {
   date: string;
   timestamp: number;
   url?: string;
+  sourceName?: string;
+  titleHi?: string;
+  summaryHi?: string;
+  takeaways?: string[];
+  takeawaysHi?: string[];
+  readingTimeMinutes?: number;
 }
 
 export type Subject = 

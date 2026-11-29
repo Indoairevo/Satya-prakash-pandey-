@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#09090b"/>
+      <stop offset="100%" stop-color="#18181b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <circle cx="1020" cy="120" r="240" fill="#ffffff" fill-opacity="0.04"/>
+  <circle cx="180" cy="540" r="220" fill="#ffffff" fill-opacity="0.03"/>
+  <rect x="80" y="76" width="58" height="58" rx="14" fill="#ffffff"/>
+  <path d="M109 91L91 100L109 109L127 100L109 91Z" fill="none" stroke="#09090b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M97 105V114C97 117 102 120 109 120C116 120 121 117 121 114V105" fill="none" stroke="#09090b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="158" y="116" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="32" font-weight="700">EduSphere AI</text>
+  <text x="80" y="245" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="64" font-weight="800">Class 9–12 NCERT &amp; Board Prep</text>
+  <text x="80" y="325" fill="#e4e4e7" font-family="system-ui, -apple-system, sans-serif" font-size="34" font-weight="500">Apni NCERT ki PDF upload karo, Hindi mein doubt pucho,</text>
+  <text x="80" y="372" fill="#e4e4e7" font-family="system-ui, -apple-system, sans-serif" font-size="34" font-weight="500">aur exam jaisa model paper test do.</text>
+  <rect x="80" y="455" width="320" height="72" rx="16" fill="#27272a" stroke="#3f3f46"/>
+  <text x="108" y="499" fill="#ffffff" font-family="system-ui, sans-serif" font-size="22" font-weight="600">01. DocuMind NCERT PDF</text>
+  <rect x="424" y="455" width="330" height="72" rx="16" fill="#27272a" stroke="#3f3f46"/>
+  <text x="452" y="499" fill="#ffffff" font-family="system-ui, sans-serif" font-size="22" font-weight="600">02. Hindi AI Doubt Solver</text>
+  <rect x="778" y="455" width="342" height="72" rx="16" fill="#27272a" stroke="#3f3f46"/>
+  <text x="806" y="499" fill="#ffffff" font-family="system-ui, sans-serif" font-size="22" font-weight="600">03. Board Model Papers</text>
+</svg>

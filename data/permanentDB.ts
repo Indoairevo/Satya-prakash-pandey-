@@ -10,64 +10,78 @@ export const SAVED_NEWS: NewsItem[] = [
     title: 'ISRO Reveals Gaganyaan Mission Progress',
     summary: 'India\'s first human spaceflight mission, Gaganyaan, has successfully completed key parachute deployment tests. The mission aims to send a 3-member crew to a 400km orbit for 3 days.',
     category: 'National',
-    imageUrl: 'https://picsum.photos/800/400?random=101',
+    imageUrl: 'https://images.unsplash.com/photo-1517976487502-8f77341e8c45?auto=format&fit=crop&w=1200&q=85',
     date: 'June 10, 2024',
     timestamp: 1717977600000,
-    url: 'https://www.isro.gov.in/Gaganyaan.html'
+    url: 'https://www.isro.gov.in/Gaganyaan.html',
+    sourceName: 'ISRO Press Wire',
+    takeaways: ['Parachute deployment tests successfully completed', 'Human crew will orbit at 400km for 3 days', 'Marks historic milestone for Indian human spaceflight']
   },
   {
     id: 'p-news-02',
-    title: 'Gemini 3.0: The Leap to Agentic AI',
+    title: 'Gemini 3.8: The Leap to Agentic AI',
     summary: 'Google DeepMind has introduced new agentic capabilities to Gemini, allowing it to perform multi-step research and code execution with near-human reasoning accuracy.',
     category: 'Technology',
-    imageUrl: 'https://picsum.photos/800/400?random=102',
+    imageUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=85',
     date: 'June 08, 2024',
-    timestamp: 1717804800000
+    timestamp: 1717804800000,
+    sourceName: 'Google DeepMind Research',
+    takeaways: ['Agentic multi-step reasoning capabilities', 'Native multi-modal code and scientific analysis', 'Direct grounding against real-time global knowledge']
   },
   {
     id: 'p-news-03',
     title: 'Breakthrough in Solid-State Battery Tech',
     summary: 'Researchers in Japan have demonstrated a solid-state battery that can charge a car in 10 minutes with a range of 1,200km, potentially ending EV range anxiety forever.',
     category: 'Technology',
-    imageUrl: 'https://picsum.photos/800/400?random=103',
+    imageUrl: 'https://images.unsplash.com/photo-1550751827-4bd374c3f58b?auto=format&fit=crop&w=1200&q=85',
     date: 'June 05, 2024',
-    timestamp: 1717545500000
+    timestamp: 1717545500000,
+    sourceName: 'Nature Energy',
+    takeaways: ['10-minute full charging cycle demonstrated', '1,200km driving range without degradation', 'Commercial manufacturing roadmap planned for 2027']
   },
   {
     id: 'p-news-10',
     title: 'India to Launch Shukrayaan-1 by 2028',
     summary: 'The Department of Space has cleared the mission to Venus, Shukrayaan-1, which will study the Venusian atmosphere and surface chemistry using high-resolution synthetic aperture radar.',
     category: 'National',
-    imageUrl: 'https://picsum.photos/800/400?random=110',
+    imageUrl: 'https://images.unsplash.com/photo-1614728894747-a83421e2b9c9?auto=format&fit=crop&w=1200&q=85',
     date: 'June 25, 2024',
-    timestamp: 1719273600000
+    timestamp: 1719273600000,
+    sourceName: 'Department of Space, India',
+    takeaways: ['First Indian mission targeting Venusian atmosphere', 'Equipped with synthetic aperture radar', 'Launch window targeted for 2028 orbit alignment']
   },
   {
     id: 'p-news-11',
     title: 'Global Semiconductor Pact Signed',
     summary: 'A coalition of 15 nations, including India and the US, signed a pact to secure the global microchip supply chain against future geopolitical disruptions.',
     category: 'Economy',
-    imageUrl: 'https://picsum.photos/800/400?random=111',
+    imageUrl: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1200&q=85',
     date: 'June 22, 2024',
-    timestamp: 1719014400000
+    timestamp: 1719014400000,
+    sourceName: 'Economic Times & Reuters',
+    takeaways: ['15 nations join global chip resilience coalition', 'Major fab investments in Gujarat and semiconductor corridors', 'Protection against supply shocks and critical material shortages']
   },
   {
     id: 'p-news-15',
     title: 'Quantum Advantage Reached in Error Correction',
     summary: 'Physicists have demonstrated a 100-qubit processor with logical error rates lower than physical error rates, a critical milestone for scalable quantum computing.',
     category: 'Technology',
-    imageUrl: 'https://picsum.photos/800/400?random=115',
+    imageUrl: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=1200&q=85',
     date: 'August 12, 2024',
-    timestamp: 1723420800000
+    timestamp: 1723420800000,
+    sourceName: 'Science Magazine',
+    takeaways: ['Logical error rates beat physical qubit noise', 'Fault-tolerant quantum architecture validated', 'Opens doorway to chemistry and cryptographic breakthroughs']
   },
   {
     id: 'p-news-16',
     title: 'New CBSE Curriculum Framework for 2025',
     summary: 'The Ministry of Education has announced a transition to a "Credit-Based System" for secondary classes, allowing students more flexibility in subject choice.',
     category: 'National',
-    imageUrl: 'https://picsum.photos/800/400?random=116',
+    imageUrl: 'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=1200&q=85',
     date: 'September 05, 2024',
-    timestamp: 1725494400000
+    timestamp: 1725494400000,
+    sourceName: 'Ministry of Education (MoE)',
+    takeaways: ['Credit-based flexible curriculum introduced', 'Holistic multi-disciplinary evaluation', 'Focus on practical skills and conceptual mastery']
   },
   // --- ULTRA EXTENSION NEWS ---
   {
@@ -75,27 +89,33 @@ export const SAVED_NEWS: NewsItem[] = [
     title: 'India Launches First Hydrogen Train Prototype',
     summary: 'Indian Railways successfully tested its first hydrogen-fuel-cell powered train on the Jind-Sonipat section, marking a green shift in public transport.',
     category: 'National',
-    imageUrl: 'https://picsum.photos/800/400?random=120',
+    imageUrl: 'https://images.unsplash.com/photo-1590856029826-c7a73142bbf1?auto=format&fit=crop&w=1200&q=85',
     date: 'December 15, 2024',
-    timestamp: 1734220800000
+    timestamp: 1734220800000,
+    sourceName: 'Press Information Bureau (PIB)',
+    takeaways: ['Zero-emission hydrogen fuel cell propulsion', 'Trials conducted on Jind-Sonipat railway corridor', 'Commitment towards Net Zero Carbon Railways by 2030']
   },
   {
     id: 'p-news-21',
     title: 'Neuralink Receives Approval for "Blindsight"',
     summary: 'Elon Musk\'s Neuralink has received FDA breakthrough device designation for "Blindsight", an implant aiming to restore vision even in those born blind.',
     category: 'Health',
-    imageUrl: 'https://picsum.photos/800/400?random=121',
+    imageUrl: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?auto=format&fit=crop&w=1200&q=85',
     date: 'January 10, 2025',
-    timestamp: 1736467200000
+    timestamp: 1736467200000,
+    sourceName: 'FDA Medical Devices Wire',
+    takeaways: ['FDA breakthrough device status secured', 'Direct visual cortex stimulation technology', 'Potential to restore functional vision to patients']
   },
   {
     id: 'p-news-22',
     title: 'Fusion Energy Net Gain Repeated',
     summary: 'US National Ignition Facility has repeated nuclear fusion ignition multiple times, proving the viability of clean, limitless star-power energy for the future.',
     category: 'Technology',
-    imageUrl: 'https://picsum.photos/800/400?random=122',
+    imageUrl: 'https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=1200&q=85',
     date: 'February 02, 2025',
-    timestamp: 1738454400000
+    timestamp: 1738454400000,
+    sourceName: 'Lawrence Livermore National Laboratory',
+    takeaways: ['Repeatable net energy gain demonstrated', 'High-powered laser confinement ignition validated', 'Crucial milestone toward commercial clean fusion power']
   }
 ];
 

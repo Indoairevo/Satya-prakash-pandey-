@@ -1,16 +1,129 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-paper: #f5f5f7;
+  --color-ink: #09090b;
+  --color-night: #000000;
+  --color-night-2: #0a0a0c;
+  --color-night-3: #101114;
+  --color-line: #d9d9df;
+  --color-line-dark: #1c1f24;
+  --color-muted: #6e6e73;
+  --color-muted-2: #86868b;
+  --color-muted-dark: #a1a1a6;
+  --color-muted-dark-2: #727278;
+
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: "Playfair Display", "Noto Sans Devanagari", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-card: 34px;
+  --radius-device: 46px;
+  --radius-panel: 22px;
+  --radius-pill: 999px;
+
+  --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  --container-site: 1180px;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  font-size: 16px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #f5f5f7;
+}
+::-webkit-scrollbar-thumb {
+  background: #d9d9df;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #86868b;
+}
+
+.container-site {
+  width: min(calc(100% - 44px), var(--container-site));
+  margin-inline: auto;
+}
+
+@media (max-width: 640px) {
+  .container-site {
+    width: min(calc(100% - 28px), var(--container-site));
+  }
+}
+
+.text-display-1 {
+  font-family: var(--font-display);
+  letter-spacing: -0.045em;
+  font-size: clamp(38px, 7.2vw, 102px);
+  font-weight: 600;
+  line-height: 0.98;
+  text-wrap: balance;
+}
+
+.text-display-2 {
+  font-family: var(--font-display);
+  letter-spacing: -0.04em;
+  font-size: clamp(32px, 5.6vw, 80px);
+  font-weight: 600;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+
+.text-lead {
+  letter-spacing: -0.015em;
+  font-size: clamp(17px, 1.8vw, 22px);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.text-accent-serif {
+  font-family: var(--font-serif);
+  letter-spacing: -0.015em;
+  font-size: 1.04em;
+  font-style: italic;
+  font-weight: 400;
+}
+
+.ring-device-dark {
+  box-shadow: 0 45px 130px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.ease-apple {
+  transition-timing-function: var(--ease-apple);
+}
 
 @layer utilities {
   .glass {
-    @apply bg-white/70 backdrop-blur-lg border border-white/20 shadow-xl;
+    background-color: rgb(255 255 255 / 0.8);
+    backdrop-filter: blur(24px);
+    border: 1px solid rgb(0 0 0 / 0.08);
+    box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   }
   .glass-dark {
-    @apply bg-slate-900/80 backdrop-blur-lg border border-white/10 shadow-xl;
+    background-color: rgb(10 10 12 / 0.85);
+    backdrop-filter: blur(24px);
+    border: 1px solid rgb(255 255 255 / 0.12);
+    box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
   }
   .text-gradient {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    background-image: linear-gradient(to right, #09090b, #404040, #737373);
   }
   .custom-scrollbar::-webkit-scrollbar {
     width: 6px;
@@ -19,20 +132,57 @@
     background: transparent;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background-color: #cbd5e1;
+    background-color: #d9d9df;
     border-radius: 20px;
   }
 }
 
-/* Custom Animations */
 @keyframes float {
   0% { transform: translateY(0px); }
-  50% { transform: translateY(-10px); }
+  50% { transform: translateY(-8px); }
   100% { transform: translateY(0px); }
 }
 
 .animate-float {
   animation: float 6s ease-in-out infinite;
+}
+
+@keyframes cloudDriftLeft {
+  0% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-45px, 0, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cloudDriftRight {
+  0% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(55px, 0, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+.animate-cloud-left {
+  animation: cloudDriftLeft 32s ease-in-out infinite;
+}
+
+.animate-cloud-right {
+  animation: cloudDriftRight 40s ease-in-out infinite;
+}
+
+@keyframes marquee {
+  0% { transform: translate3d(0%, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+.animate-marquee {
+  animation: marquee 42s linear infinite;
+}
+
+@keyframes breathe {
+  0% { transform: scale(0.96); opacity: 0.7; }
+  100% { transform: scale(1.06); opacity: 1; }
+}
+
+.animate-breathe {
+  animation: breathe 8s ease-in-out infinite alternate;
 }
 
 @keyframes slideUp {
@@ -41,7 +191,7 @@
 }
 
 .animate-slide-up {
-  animation: slideUp 0.6s ease-out forwards;
+  animation: slideUp 0.7s var(--ease-apple) forwards;
 }
 
 @keyframes fadeIn {
@@ -50,14 +200,67 @@
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.8s ease-out forwards;
+  animation: fadeIn 0.8s var(--ease-apple) forwards;
 }
 
-/* Hide scrollbar for clean UI but keep functionality */
+@keyframes textShimmer {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.animate-text-shimmer {
+  background-size: 200% auto;
+  animation: textShimmer 6s ease-in-out infinite;
+}
+
+@keyframes wordRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 105%, 0) rotateX(-20deg);
+    filter: blur(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotateX(0deg);
+    filter: blur(0px);
+  }
+}
+
+.animate-word-rise {
+  display: inline-block;
+  animation: wordRise 0.85s var(--ease-apple) both;
+}
+
+.text-stroke-outline {
+  color: transparent;
+  -webkit-text-stroke: 1.3px #9ca3af;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Respect user reduced-motion preference globally */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-cloud-left,
+  .animate-cloud-right,
+  .animate-marquee,
+  .animate-breathe,
+  .animate-float,
+  .animate-word-rise {
+    animation: none !important;
+  }
 }

@@ -1,6 +1,6 @@
-
 import React, { useState, useEffect } from 'react';
-import { Search, Youtube, Menu, Home, Compass, PlaySquare, Clock, ThumbsUp, Share2, MoreVertical, Bell, User, Loader2, Sparkles } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Youtube, Menu, Home, Compass, PlaySquare, Clock, ThumbsUp, Share2, MoreVertical, Bell, User, Loader2, Sparkles, ArrowLeft } from 'lucide-react';
 import { getAI } from '../services/geminiService';
 
 interface VideoItem {
@@ -13,6 +13,7 @@ interface VideoItem {
 }
 
 export const CinemaHub: React.FC = () => {
+    const navigate = useNavigate();
     const [searchQuery, setSearchQuery] = useState('');
     const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
     const [videos, setVideos] = useState<VideoItem[]>([]);
@@ -34,7 +35,7 @@ export const CinemaHub: React.FC = () => {
         try {
             const ai = getAI();
             const response = await ai.models.generateContent({
-                model: 'gemini-3-flash-preview',
+                model: 'gemini-4-hydrogen',
                 contents: `Search YouTube for: "${finalQuery}". List exactly 12 relevant video titles and their YouTube Video IDs. Return ONLY a valid JSON array of objects with keys: id, title, channel, views, time. Example: {"id": "dQw4w9WgXcQ", "title": "Example Video", "channel": "Learn Academy", "views": "1.2M", "time": "2 days ago"}`,
                 config: { 
                     responseMimeType: "application/json",
@@ -63,11 +64,19 @@ export const CinemaHub: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-white flex flex-col animate-in fade-in duration-300 overflow-hidden">
             {/* YouTube Navigation Bar */}
             <nav className="h-14 px-4 flex items-center justify-between border-b border-slate-100 bg-white sticky top-0 z-50">
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-3">
+                    <button
+                        onClick={() => navigate('/dashboard')}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors"
+                        title="Back to Dashboard"
+                    >
+                        <ArrowLeft className="w-4 h-4" />
+                        <span className="hidden sm:inline">Dashboard</span>
+                    </button>
                     <button onClick={() => setSidebarOpen(!sidebarOpen)} className="p-2 hover:bg-slate-100 rounded-full transition-colors">
                         <Menu className="w-5 h-5 text-slate-600" />
                     </button>
-                    <div className="flex items-center gap-1 cursor-pointer" onClick={() => window.location.reload()}>
+                    <div className="flex items-center gap-1 cursor-pointer" onClick={() => setActiveVideoId(null)}>
                         <div className="bg-red-600 p-1 rounded-lg">
                             <Youtube className="w-5 h-5 text-white fill-white" />
                         </div>

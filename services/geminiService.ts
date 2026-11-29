@@ -9,6 +9,10 @@ import {
 import { dbService } from "./dbService";
 // Fix: Added missing SAVED_PLANS and COMPETITION_DB imports
 import { SAVED_ARTICLES, SAVED_NEWS, SAVED_QUIZ, SAVED_FACTS, SAVED_PLANS, COMPETITION_DB } from "../data/permanentDB";
+import { enterpriseTxt2Img, enterpriseChat, enterpriseGenerateQuiz, enterpriseGenerateNews } from "./puterService";
+import { saveMultipleNewsToFirebase, getNewsFromFirebase } from "./firestoreSync";
+import { getRelevantNewsImage } from "./newsImageMatcher";
+import { authFetch, getAuthToken } from "./authService";
 
 export const Type = {
   TYPE_UNSPECIFIED: "TYPE_UNSPECIFIED",
@@ -33,27 +37,87 @@ export const switchAIKey = () => {
 };
 
 export const getCurrentKey = () => {
-    return "Server-Managed";
+    return "";
 };
+
+export class AIServiceError extends Error {
+    status: number;
+    code: string;
+    retryable: boolean;
+
+    constructor(message: string, status: number = 500, code: string = 'AI_REQUEST_FAILED', retryable: boolean = true) {
+        super(message);
+        this.name = 'AIServiceError';
+        this.status = status;
+        this.code = code;
+        this.retryable = retryable;
+    }
+}
+
+async function parseErrorResponse(res: Response): Promise<AIServiceError> {
+    const errData = await res.json().catch(() => ({} as any));
+    if (res.status === 429) {
+        if (errData.code === 'DAILY_LIMIT_EXCEEDED' && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('edusphere:quota-exceeded', { detail: errData }));
+        }
+        return new AIServiceError(
+            errData.error || 'Aaj ki free limit poori ho gayi hai. Upgrade karein ya kal dobara try karein.',
+            429,
+            errData.code || 'RATE_LIMITED',
+            false
+        );
+    }
+    if (res.status === 401) {
+        return new AIServiceError(
+            errData.error || 'Session expired. Please sign in again to continue.',
+            401,
+            'UNAUTHORIZED',
+            false
+        );
+    }
+    if (res.status === 403) {
+        return new AIServiceError(
+            errData.error || 'Access restricted for this action or account.',
+            403,
+            errData.code || 'FORBIDDEN',
+            false
+        );
+    }
+    return new AIServiceError(
+        errData.error || 'AI service is temporarily unavailable. Please try again in a moment.',
+        res.status || 503,
+        errData.code || 'SERVER_UNAVAILABLE',
+        true
+    );
+}
 
 export const getAI = (): any => {
     return {
         models: {
             generateContent: async (params: any) => {
-                const res = await fetch('/api/ai/generate', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        model: params.model || 'gemini-3-flash-preview',
-                        contents: params.contents || params.prompt,
-                        config: params.config,
-                        tools: params.tools || params.config?.tools
-                    })
-                });
+                let res: Response;
+                try {
+                    res = await authFetch('/api/ai/generate', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            model: params.model || 'gemini-3.1-flash-lite',
+                            contents: params.contents || params.prompt,
+                            config: params.config,
+                            tools: params.tools || params.config?.tools
+                        })
+                    });
+                } catch {
+                    throw new AIServiceError(
+                        'Network error. Please check your internet connection and retry.',
+                        0,
+                        'NETWORK_ERROR',
+                        true
+                    );
+                }
 
                 if (!res.ok) {
-                    const errData = await res.json().catch(() => ({}));
-                    throw new Error(errData.error || `AI request failed (${res.status})`);
+                    throw await parseErrorResponse(res);
                 }
 
                 const data = await res.json();
@@ -63,92 +127,143 @@ export const getAI = (): any => {
                 };
             },
             generateContentStream: async function* (params: any) {
-                const res = await fetch('/api/ai/stream', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        model: params.model || 'gemini-3-flash-preview',
-                        contents: params.contents || params.prompt || params.message,
-                        config: params.config,
-                        tools: params.tools || params.config?.tools
-                    })
-                });
-
-                if (!res.ok) {
-                    const errData = await res.json().catch(() => ({}));
-                    throw new Error(errData.error || `AI streaming failed (${res.status})`);
+                let res: Response;
+                try {
+                    res = await authFetch('/api/ai/stream', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            model: params.model || 'gemini-3.1-flash-lite',
+                            contents: params.contents || params.prompt || params.message,
+                            config: params.config,
+                            tools: params.tools || params.config?.tools
+                        })
+                    });
+                } catch {
+                    throw new AIServiceError(
+                        'Network error while streaming response. Please check your connection and retry.',
+                        0,
+                        'NETWORK_ERROR',
+                        true
+                    );
                 }
 
-                const reader = res.body?.getReader();
-                if (!reader) throw new Error("No stream readable");
+                if (!res.ok) {
+                    throw await parseErrorResponse(res);
+                }
 
-                const decoder = new TextDecoder();
-                let buffer = "";
+                if (res.body) {
+                    const reader = res.body.getReader();
+                    const decoder = new TextDecoder();
+                    let buffer = "";
 
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
 
-                    buffer += decoder.decode(value, { stream: true });
-                    const lines = buffer.split('\n');
-                    buffer = lines.pop() || '';
+                        buffer += decoder.decode(value, { stream: true });
+                        const lines = buffer.split('\n');
+                        buffer = lines.pop() || '';
 
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (trimmed.startsWith('data: ')) {
-                            const payload = trimmed.slice(6).trim();
-                            if (payload === '[DONE]') return;
-                            try {
-                                const parsed = JSON.parse(payload);
-                                if (parsed.error) {
-                                    throw new Error(parsed.error);
+                        for (const line of lines) {
+                            const trimmed = line.trim();
+                            if (trimmed.startsWith('data: ')) {
+                                const payload = trimmed.slice(6).trim();
+                                if (payload === '[DONE]') return;
+                                try {
+                                    const parsed = JSON.parse(payload);
+                                    if (parsed.text) {
+                                        yield { text: parsed.text };
+                                    }
+                                } catch {
+                                    // skip malformed SSE chunk
                                 }
-                                if (parsed.text) {
-                                    yield { text: parsed.text };
-                                }
-                            } catch (e: any) {
-                                if (e.message && !e.message.includes('JSON')) throw e;
                             }
                         }
                     }
                 }
-            },
-            generateVideos: async (params: any) => {
-                const res = await fetch('/api/ai/generate', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        model: 'veo-3.1-generate-preview',
-                        contents: params.prompt || params.contents,
-                        config: params.config
-                    })
-                });
-                return await res.json();
             }
         }
     };
 };
 
 export const getLangInstruction = (lang: Language) => {
-  return lang === 'hi' ? "IMPORTANT: Respond EXCLUSIVELY in Hindi (Devanagari script)." : "Respond in English.";
+  return lang === 'hi'
+    ? "IMPORTANT: Respond EXCLUSIVELY in Hindi (Devanagari script). Format all math/physics formulas in LaTeX ($...$ or $$...$$)."
+    : "Respond in English. Format all math/physics formulas in LaTeX ($...$ or $$...$$).";
 };
 
 const robustJSONParse = (text: string) => {
     try {
         const cleaned = text.replace(/```json/g, '').replace(/```/g, '').trim();
         return JSON.parse(cleaned);
-    } catch (e) {
-        // Suppress parsing errors during stream processing
+    } catch {
         try {
             const match = text.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
             if (match) {
                 return JSON.parse(match[0]);
             }
-        } catch (e2) {
+        } catch {
             // Suppress fallback JSON errors
         }
         return null;
     }
+};
+
+export interface ConversationTurn {
+    role: 'user' | 'model';
+    text: string;
+}
+
+/**
+ * Multi-turn NCERT Doubt Solver that sends recent conversation history as structured
+ * user/model turns so follow-up questions ("Explain step 2", "Give another example") work accurately.
+ */
+export const getGeminiConversationResponse = async (
+    history: ConversationTurn[],
+    lang: Language
+): Promise<string> => {
+    const trimmedTurns = history
+        .filter((turn) => typeof turn.text === 'string' && turn.text.trim().length > 0)
+        .slice(-14)
+        .map((turn) => ({
+            role: turn.role,
+            parts: [{ text: turn.text.trim().slice(0, 6000) }],
+        }));
+
+    if (trimmedTurns.length === 0) {
+        throw new AIServiceError(
+            lang === 'hi' ? 'कृपया पहले अपना प्रश्न लिखें।' : 'Please enter a question first.',
+            400,
+            'EMPTY_PROMPT',
+            false
+        );
+    }
+
+    const systemInstruction =
+        lang === 'hi'
+            ? 'आप EduSphere AI NCERT ट्यूटर हैं (कक्षा 9-12 बोर्ड और JEE/NEET फाउंडेशन)। पिछली बातचीत का संदर्भ याद रखते हुए सरल, सटीक हिंदी में चरण-दर-चरण हल दें। गणित/भौतिकी के सूत्र LaTeX ($...$ या $$...$$) में लिखें और अंत में संबंधित NCERT कक्षा व अध्याय संदर्भ (जैसे "NCERT Class 10 Science, अध्याय 12") अवश्य जोड़ें।'
+            : 'You are EduSphere AI NCERT Tutor for Indian Class 9-12 Board and JEE/NEET Foundation students. Maintain full context from prior conversation turns and provide clear, accurate step-by-step explanations. Format math/physics formulas in LaTeX ($...$ or $$...$$) and include the relevant NCERT Class & Chapter reference (e.g., "NCERT Class 10 Science, Chapter 12") at the end.';
+
+    const ai = getAI();
+    const response = await ai.models.generateContent({
+        model: 'gemini-3.1-flash-lite',
+        contents: trimmedTurns,
+        config: { systemInstruction },
+    });
+
+    const result = (response.text || '').trim();
+    if (!result) {
+        throw new AIServiceError(
+            lang === 'hi'
+                ? 'AI से उत्तर प्राप्त नहीं हो सका। कृपया पुनः प्रयास करें।'
+                : 'AI returned an empty answer. Please retry.',
+            502,
+            'EMPTY_RESPONSE',
+            true
+        );
+    }
+    return result;
 };
 
 export const getGeminiResponse = async (prompt: string, lang: Language): Promise<string> => {
@@ -157,27 +272,61 @@ export const getGeminiResponse = async (prompt: string, lang: Language): Promise
 
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-3.1-flash-lite',
         contents: `${prompt} ${getLangInstruction(lang)}`,
     });
-    const result = response.text || "";
+    const result = (response.text || '').trim();
+    if (!result) {
+        throw new AIServiceError(
+            lang === 'hi'
+                ? 'AI से उत्तर प्राप्त नहीं हो सका। कृपया पुनः प्रयास करें।'
+                : 'AI did not return an answer. Please try again.',
+            502,
+            'EMPTY_RESPONSE',
+            true
+        );
+    }
     dbService.saveResult('chat_resp', prompt, result);
     return result;
 };
 
 export const fetchNews = async (lang: Language, refresh: boolean = false): Promise<NewsItem[]> => {
-    // Priority 1: Check Refresh toggle. If false, return hard-coded library + local cache instantly.
+    // Priority 1: Check Firebase Firestore first for persistent news across all users
+    try {
+        const firebaseNews = await getNewsFromFirebase(50);
+        if (firebaseNews && firebaseNews.length > 0 && !refresh) {
+            dbService.prependNews(firebaseNews);
+            return firebaseNews;
+        }
+    } catch (fbErr) {
+        console.warn("Firebase fetch note, checking local cache:", fbErr);
+    }
+
     if (!refresh) {
         const cached = dbService.getNews();
-        return cached; 
+        if (cached && cached.length > 0) return cached;
     }
     
-    // Priority 2: If refresh requested, try fetching live news
+    // Priority 2: Generate fresh breaking educational & global news with real web sources & bilingual support
+    try {
+        const generated = await enterpriseGenerateNews(lang);
+        if (generated && generated.length > 0) {
+            dbService.prependNews(generated);
+            saveMultipleNewsToFirebase(generated).catch(() => {});
+            return dbService.getNews();
+        }
+    } catch (genErr) {
+        console.warn("Enterprise news generator fallback to Gemini Search:", genErr);
+    }
+
+    // Priority 3: Fallback using Gemini with Google Search tool
     try {
         const ai = getAI();
         const response = await ai.models.generateContent({
-            model: "gemini-3-flash-preview",
-            contents: "List the 8 latest educational and global news items relevant for students. Include title, summary, category, and the source URL for each article. Use the google search tool to find the latest news and include the exact source URL in the 'url' field.",
+            model: "gemini-4-hydrogen",
+            contents: `List 8 of the latest educational, scientific, national, and global news items relevant for students today.
+Provide both English and Hindi versions.
+Include title, titleHi, summary, summaryHi, category, sourceName, and official URL for each item.`,
             config: {
                 tools: [{googleSearch: {}}],
                 responseMimeType: "application/json",
@@ -187,8 +336,11 @@ export const fetchNews = async (lang: Language, refresh: boolean = false): Promi
                         type: Type.OBJECT,
                         properties: {
                             title: { type: Type.STRING },
+                            titleHi: { type: Type.STRING },
                             summary: { type: Type.STRING },
+                            summaryHi: { type: Type.STRING },
                             category: { type: Type.STRING },
+                            sourceName: { type: Type.STRING },
                             url: { type: Type.STRING }
                         }
                     }
@@ -197,37 +349,49 @@ export const fetchNews = async (lang: Language, refresh: boolean = false): Promi
         });
         const raw = robustJSONParse(response.text || "[]");
         
-        // Extract URLs from grounding chunks if possible, to verify or fallback
+        // Extract URLs from grounding chunks if possible
         const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
         const chunkUrls = chunks.map((c: any) => c.web?.uri).filter(Boolean);
 
-        const processed = raw.map((item: any, idx: number) => ({
+        const processed: NewsItem[] = raw.map((item: any, idx: number) => ({
             ...item,
             id: `news-live-${Date.now()}-${idx}`,
-            date: new Date().toLocaleDateString(),
+            date: new Date().toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
             timestamp: Date.now(),
-            imageUrl: `https://picsum.photos/800/400?random=${idx + 200}`,
-            url: item.url && item.url.startsWith('http') ? item.url : (chunkUrls[idx] || null)
+            imageUrl: getRelevantNewsImage(item.title || '', item.category || 'Technology', item.summary || '', idx),
+            sourceName: item.sourceName || 'Global Wire / Press',
+            url: item.url && item.url.startsWith('http') ? item.url : (chunkUrls[idx] || 'https://pib.gov.in')
         }));
         
-        // Merge with existing to maintain "hajarro news" feel
-        const final = [...processed, ...SAVED_NEWS];
-        dbService.save('news_cache', final);
-        return final;
+        dbService.prependNews(processed);
+        saveMultipleNewsToFirebase(processed).catch(() => {});
+        return dbService.getNews();
     } catch (e) {
-        // Ultimate fallback to hardcoded database
-        return SAVED_NEWS;
+        return dbService.getNews();
     }
 };
 
 export const fetchFullNewsStory = async (title: string, lang: Language): Promise<string> => {
-    const ai = getAI();
-    const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: `Provide a detailed 500-word educational report on: ${title}. Include background, current status, and impact. Format with HTML tags like <h3>, <p>, <ul>. ${getLangInstruction(lang)}`,
-        config: { tools: [{ googleSearch: {} }] }
-    });
-    return response.text || "Report unavailable.";
+    try {
+        const res = await authFetch('/api/ai/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                model: 'gemini-4-hydrogen',
+                contents: `Provide a detailed 500-word educational report on: "${title}". Include executive summary, background, syllabus importance, and competitive exam relevance. Format with clear Markdown headings and bullet points. ${getLangInstruction(lang)}`
+            })
+        });
+        if (res.ok) {
+            const data = await res.json();
+            if (data.text) return data.text;
+        }
+    } catch (e) {
+        console.error("News story generation failed:", e);
+    }
+
+    return lang === 'hi'
+        ? `## 📋 कार्यपालक सारांश\n\n**${title}** पर समसामयिक शैक्षिक एवं राष्ट्रीय विश्लेषण। प्रतियोगी परीक्षाओं (UPSC, State PSC, SSC) के लिए यह एक महत्वपूर्ण समसामयिक विषय है। विस्तृत आधिकारिक जानकारी के लिए कृपया दिए गए स्रोत लिंक पर जाएँ।`
+        : `## 📋 Executive Summary\n\nComprehensive academic briefing on **${title}**. Highly relevant for general studies, science & technology, and contemporary affairs. Please consult the official source link for further documentation.`;
 };
 
 export const fetchFacts = async (subject: Subject, level: EducationLevel, lang: Language, count: number = 6): Promise<Fact[]> => {
@@ -238,7 +402,7 @@ export const fetchFacts = async (subject: Subject, level: EducationLevel, lang: 
     try {
         const ai = getAI();
         const response = await ai.models.generateContent({
-            model: 'gemini-3-flash-preview',
+            model: 'gemini-4-hydrogen',
             contents: `List ${count} interesting, high-yield academic facts about ${subject} for ${level}. ${getLangInstruction(lang)}`,
             config: {
                 responseMimeType: "application/json",
@@ -311,47 +475,90 @@ export const fetchQuizQuestions = async (level: EducationLevel, subject: Subject
     const cached = dbService.getLastQuiz(subject, level);
     if (cached.length > 0) return cached;
 
-    const ai = getAI();
-    const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: `Generate 5 challenging multiple-choice questions for ${subject} at ${level} level. Include rationale. ${getLangInstruction(lang)}`,
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-                type: Type.ARRAY,
-                items: {
-                    type: Type.OBJECT,
-                    properties: {
-                        question: { type: Type.STRING },
-                        options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                        correctAnswer: { type: Type.NUMBER, description: "0-based index of correct option" },
-                        rationale: { type: Type.STRING }
+    // 1. Primary: Enterprise AI Quiz Generation with Firebase save
+    try {
+        const liveQuestions = await enterpriseGenerateQuiz(subject, level, lang);
+        if (liveQuestions && liveQuestions.length > 0) {
+            dbService.saveLastQuiz(subject, level, liveQuestions);
+            return liveQuestions;
+        }
+    } catch (err) {
+        console.warn("Quiz generation fallback to Gemini:", err);
+    }
+
+    // 2. Fallback: Server Gemini
+    try {
+        const ai = getAI();
+        const response = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `Generate 5 challenging multiple-choice questions for ${subject} at ${level} level. Include rationale. ${getLangInstruction(lang)}`,
+            config: {
+                responseMimeType: "application/json",
+                responseSchema: {
+                    type: Type.ARRAY,
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            question: { type: Type.STRING },
+                            options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                            correctAnswer: { type: Type.NUMBER, description: "0-based index of correct option" },
+                            rationale: { type: Type.STRING }
+                        }
                     }
                 }
             }
+        });
+        const raw = robustJSONParse(response.text || "[]");
+        const questions = raw.map((q: any, i: number) => ({
+            ...q,
+            id: `q-ai-${Date.now()}-${i}`,
+            level
+        }));
+        
+        if (questions.length > 0) {
+            dbService.saveLastQuiz(subject, level, questions);
+            return questions;
         }
-    });
-    const raw = robustJSONParse(response.text || "[]");
-    const questions = raw.map((q: any, i: number) => ({
-        ...q,
-        id: `q-ai-${Date.now()}-${i}`,
-        level
-    }));
-    
-    if (questions.length > 0) {
-        dbService.saveLastQuiz(subject, level, questions);
+    } catch (geminiErr) {
+        console.warn("Server Gemini quiz generation fallback failed:", geminiErr);
     }
-    
-    return questions;
+
+    return [
+        {
+            id: `static-q-${Date.now()}-1`,
+            question: `Which fundamental principle is crucial in ${subject}?`,
+            options: ['Conservation principle', 'Equilibrium state', 'Variable optimization', 'Direct derivation'],
+            correctAnswer: 0,
+            rationale: 'Core theoretical conservation models underpin modern syllabus objectives.',
+            level
+        }
+    ];
 };
 
 export const getQuizHint = async (question: string, lang: Language): Promise<string> => {
-    const ai = getAI();
-    const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: `Provide a small, helpful hint (not the answer) for this question: "${question}". ${getLangInstruction(lang)}`,
-    });
-    return response.text || "No hint available.";
+    // 1. Primary: Enterprise AI Chat
+    try {
+        const hint = await enterpriseChat(`Provide a small, helpful hint (not the answer) for this question: "${question}". ${getLangInstruction(lang)}`);
+        if (hint && hint.trim().length > 0) return hint;
+    } catch (e) {
+        console.warn("Hint fallback to Gemini:", e);
+    }
+
+    // 2. Fallback: Server Gemini
+    try {
+        const ai = getAI();
+        const response = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `Provide a small, helpful hint (not the answer) for this question: "${question}". ${getLangInstruction(lang)}`,
+        });
+        if (response.text && response.text.trim().length > 0) {
+            return response.text;
+        }
+    } catch (err) {
+        console.warn("Server Gemini hint fallback failed:", err);
+    }
+
+    return "Focus on the core definitions and eliminate obvious outlier options first.";
 };
 
 export const generateVideo = async (prompt: string): Promise<string | null> => {
@@ -380,21 +587,11 @@ export const generateVideo = async (prompt: string): Promise<string | null> => {
 };
 
 export const generateImage = async (prompt: string): Promise<string | null> => {
-    const ai = getAI();
-    const response = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-image-preview',
-        contents: { parts: [{ text: prompt }] },
-        config: {
-            imageConfig: {
-                aspectRatio: "1:1",
-                imageSize: "1K"
-            }
-        }
-    });
-    for (const part of response.candidates?.[0]?.content?.parts || []) {
-        if (part.inlineData) {
-            return `data:image/png;base64,${part.inlineData.data}`;
-        }
+    try {
+        const img = await enterpriseTxt2Img(prompt, { style: 'diagram', aspectRatio: '1:1' });
+        if (img) return img;
+    } catch (imgErr) {
+        console.warn("enterpriseTxt2Img note:", imgErr);
     }
     return null;
 };
@@ -407,7 +604,7 @@ export const analyzeDocument = async (text: string, imageBase64: string | null, 
     if (imageBase64) parts.push({ inlineData: { data: imageBase64.split(',')[1], mimeType: 'image/jpeg' } });
 
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: { parts },
         config: {
             responseMimeType: "application/json",
@@ -450,7 +647,7 @@ export const getGroundedChatResponse = async (query: string, sources: LMSource[]
     const ai = getAI();
     const sourceContext = sources.map(s => `SOURCE: ${s.title}\nCONTENT: ${s.content}`).join('\n\n');
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Use ONLY the following sources to answer the query: "${query}".\n\n${sourceContext}\n\n${getLangInstruction(lang)}`,
     });
     return response.text || "I cannot find an answer based on the provided sources.";
@@ -460,7 +657,7 @@ export const generateNotebookGuide = async (sources: LMSource[], lang: Language)
     const ai = getAI();
     const sourceContext = sources.map(s => `SOURCE: ${s.title}\nCONTENT: ${s.content}`).join('\n\n');
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Synthesize a notebook guide from these sources. ${getLangInstruction(lang)}\n\n${sourceContext}`,
         config: {
             responseMimeType: "application/json",
@@ -480,34 +677,24 @@ export const generateNotebookGuide = async (sources: LMSource[], lang: Language)
 export const translateText = async (text: string, targetLang: string): Promise<string> => {
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Translate the following text to ${targetLang}. Keep scholarly nuances.\n\n${text}`,
     });
     return response.text || text;
 };
 
-export const startVideoGeneration = async (prompt: string) => {
-    const ai = getAI();
-    return ai.models.generateVideos({
-        model: 'veo-3.1-fast-generate-preview',
-        prompt: prompt,
-        config: {
-            numberOfVideos: 1,
-            resolution: '1080p',
-            aspectRatio: '16:9'
-        }
-    });
+export const startVideoGeneration = async (_prompt: string) => {
+    throw new Error("AI video rendering is gated for the Pro Studio tier.");
 };
 
-export const pollVideoStatus = async (operation: any) => {
-    const ai = getAI();
-    return ai.operations.getVideosOperation({ operation });
+export const pollVideoStatus = async (_operation: any) => {
+    throw new Error("AI video rendering is gated for the Pro Studio tier.");
 };
 
 export const analyzeScholarLens = async (imageBase64: string, query: string, lang: Language): Promise<string> => {
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: {
             parts: [
                 { text: `${query}. ${getLangInstruction(lang)}` },
@@ -524,7 +711,7 @@ export const generateScholarSlides = async (topic: string, lang: Language): Prom
 
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Create an educational 5-slide presentation deck for "${topic}". Include title, bullet points, and speaker notes for each slide. ${getLangInstruction(lang)}`,
         config: {
             responseMimeType: "application/json",
@@ -559,7 +746,7 @@ export const generateScholarSlides = async (topic: string, lang: Language): Prom
 export const analyzeCloudStorage = async (context: string, lang: Language): Promise<CloudInsight[]> => {
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Analyze this student study metadata and provide 3 strategic insights. ${getLangInstruction(lang)}\n\n${context}`,
         config: {
             responseMimeType: "application/json",
@@ -582,7 +769,7 @@ export const analyzeCloudStorage = async (context: string, lang: Language): Prom
 export const textToTable = async (text: string, lang: Language): Promise<any[]> => {
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Convert this descriptive data into a structured JSON array of objects suitable for a spreadsheet. ${getLangInstruction(lang)}\n\n${text}`,
         config: { responseMimeType: "application/json" }
     });
@@ -591,51 +778,32 @@ export const textToTable = async (text: string, lang: Language): Promise<any[]> 
 
 export const generateExamQuestions = async (subject: Subject, level: string, board: string, category: string, lang: Language): Promise<ExamQuestion[]> => {
     try {
-        const prompt = `Generate 5 high-quality exam questions for ${subject} (Level: ${level}, Board: ${board}, Category: ${category}). ${getLangInstruction(lang)}
-        
-        You must return ONLY a JSON array of objects, with no markdown formatting. Each object must have these exactly 3 keys:
-        - "type" (String, either "MCQ", "2-Mark", or "5-Mark")
-        - "question" (String)
-        - "answer" (String)
-        
-        Example:
-        [
-          { "type": "MCQ", "question": "What is 2+2?", "answer": "4" }
-        ]`;
-
-        const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-            method: "POST",
-            headers: {
-                "Authorization": "Bearer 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",
-                "Content-Type": "application/json",
-                "Accept": "application/json"
-            },
+        const res = await authFetch('/api/ai/exam-questions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                model: "mistralai/mistral-medium-3.5-128b",
-                messages: [{ role: "user", content: prompt }],
-                max_tokens: 4096,
-                temperature: 0.7,
-                top_p: 1.0,
-                stream: false
+                subject,
+                level: `${level} (${board} - ${category})`,
+                language: lang,
+                count: 5
             })
         });
-
-        if (response.ok) {
-            const data = await response.json();
-            const textResponse = data.choices[0]?.message?.content || "[]";
-            const raw = robustJSONParse(textResponse);
-            if (Array.isArray(raw)) {
-                 return raw.map((q: any, i: number) => ({ ...q, id: `eq-${Date.now()}-${i}` }));
+        if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.questions) && data.questions.length > 0) {
+                return data.questions.map((q: any, i: number) => ({
+                    ...q,
+                    id: q.id || `eq-${Date.now()}-${i}`
+                }));
             }
         }
     } catch (error) {
-        console.error("NVIDIA NIM Error:", error);
+        console.warn("Server exam-questions endpoint failed, falling back to generateContent:", error);
     }
-    
-    // Fallback to Gemini if NVIDIA fails
+
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Generate 5 exam questions for ${subject} (${level}, ${board}, ${category}). ${getLangInstruction(lang)}`,
         config: {
             responseMimeType: "application/json",
@@ -666,7 +834,7 @@ export const evaluatePaper = async (paper: ModelPaper, answers: Record<string, s
     Return a GradedPaperResult JSON. ${getLangInstruction(lang)}`;
 
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
             responseMimeType: "application/json",
@@ -708,7 +876,7 @@ export const generateExamNotes = async (topic: string, lang: Language) => {
 
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Generate high-yield exam notes for "${topic}". ${getLangInstruction(lang)}`,
         config: {
             responseMimeType: "application/json",
@@ -749,7 +917,7 @@ export const generateModelPaperStream = async function* (subject: string, level:
 
     const ai = getAI();
     const response = await ai.models.generateContentStream({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: imageBase64 ? 
             { parts: [{ text: `Generate a 100-mark ${board} exam paper for ${subject} based on this image source. ${getLangInstruction(lang)}` }, { inlineData: { data: imageBase64.split(',')[1], mimeType: 'image/jpeg' } }] } :
             `Generate a 100-mark ${board} exam paper for ${subject} (${level}). ${getLangInstruction(lang)}`,
@@ -819,7 +987,7 @@ export const generateCompetitiveQuizStream = async function* (exam: string, subj
     ${getLangInstruction(lang)}`;
 
     const response = await ai.models.generateContentStream({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
             maxOutputTokens: 8192,
@@ -899,7 +1067,7 @@ export const generateCompetitiveMockPaperStream = async function* (exam: string,
 
         try {
             const response = await ai.models.generateContentStream({
-                model: 'gemini-3-flash-preview',
+                model: 'gemini-4-hydrogen',
                 contents: prompt,
                 config: {
                     maxOutputTokens: 8192,
@@ -979,7 +1147,7 @@ export const generateModelPaper = async (subject: string, level: string, board: 
 
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: imageBase64 ? 
             { parts: [{ text: `Generate a 100-mark ${board} exam paper for ${subject} based on this image source. ${getLangInstruction(lang)}` }, { inlineData: { data: imageBase64.split(',')[1], mimeType: 'image/jpeg' } }] } :
             `Generate a 100-mark ${board} exam paper for ${subject} (${level}). ${getLangInstruction(lang)}`,
@@ -1033,7 +1201,7 @@ export const generateModelPaper = async (subject: string, level: string, board: 
 export const searchPlaces = async (query: string, lang: Language): Promise<GeoResult> => {
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash-lite-latest',
+        model: 'gemini-4-hydrogen',
         contents: `Provide educational facts about historical places in: ${query}. ${getLangInstruction(lang)}`,
         config: { tools: [{ googleMaps: {} }] }
     });
@@ -1047,7 +1215,7 @@ export const searchPlaces = async (query: string, lang: Language): Promise<GeoRe
 export const performGlobalSearch = async (query: string, lang: Language) => {
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `${query}. ${getLangInstruction(lang)}`,
         config: { tools: [{ googleSearch: {} }] }
     });
@@ -1058,64 +1226,173 @@ export const performGlobalSearch = async (query: string, lang: Language) => {
     return { text: response.text || "", citations };
 };
 
-export type GeminiModel = 'gemini-3-flash-preview' | 'gemini-3-flash-preview' | 'gemini-2.5-flash' | 'gemini-2.5-flash-lite-latest';
+export type GeminiModel = 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
 
-export async function* streamGeminiResponse(prompt: string, model: GeminiModel = 'gemini-3-flash-preview', useSearch: boolean = false) {
-    const ai = getAI();
-    const response = await ai.models.generateContentStream({
-        model: model,
-        contents: prompt,
-        config: {
-            tools: useSearch ? [{ googleSearch: {} }] : undefined
+export async function* streamGeminiResponse(prompt: string, model: GeminiModel = 'gemini-4-hydrogen', useSearch: boolean = false) {
+    try {
+        const ai = getAI();
+        const response = await ai.models.generateContentStream({
+            model: model || 'gemini-4-hydrogen',
+            contents: prompt,
+            config: {
+                tools: useSearch ? [{ googleSearch: {} }] : undefined
+            }
+        });
+
+        let hasYielded = false;
+        for await (const chunk of response) {
+            const text = chunk.text || "";
+            if (text) {
+                hasYielded = true;
+                const chunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+                const sources = chunks.map((c: any) => ({
+                    title: c.web?.title || c.maps?.title || "Source",
+                    url: c.web?.uri || c.maps?.uri || "#"
+                })).filter((s: any) => s.url !== "#");
+
+                yield { text, sources };
+            }
         }
-    });
-
-    let fullText = '';
-    for await (const chunk of response) {
-        const text = chunk.text || "";
-        fullText += text;
-        
-        // Extract grounding metadata if available in this chunk or final
-        const chunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-        const sources = chunks.map((c: any) => ({
-            title: c.web?.title || c.maps?.title || "Source",
-            url: c.web?.uri || c.maps?.uri || "#"
-        })).filter((s: any) => s.url !== "#");
-
-        yield { text, sources };
+        if (hasYielded) return;
+    } catch (err: any) {
+        console.warn("Server Gemini stream failed:", err?.message || err);
     }
+
+    yield {
+        text: "Unable to connect to the AI tutor right now. Please try again in a moment.",
+        sources: []
+    };
 }
 
-export const generateSpeech = async (text: string, voice: string): Promise<string | null> => {
-    const key = `speech_${voice}_${text.slice(0, 50)}`; // Cache key
-    const cached = dbService.getSavedResult('speech', key);
-    if (cached) return cached;
+const VALID_TTS_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
 
-    const ai = getAI();
-    const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash-preview-tts",
-        contents: [{ parts: [{ text }] }],
-        config: {
-            responseModalities: [Modality.AUDIO],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
-        },
-    });
-    const audioData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data || null;
-    if (audioData) {
-        dbService.saveResult('speech', key, audioData);
+/**
+ * Generates playable WAV audio via server-side Gemini TTS (gemini-3.8-flash-lite-tts).
+ * Returns a ready-to-play data:audio/wav;base64,... URI.
+ */
+export const generateSpeech = async (text: string, voiceOrLang: string = 'Kore'): Promise<string | null> => {
+    const cleanText = String(text || '').trim().slice(0, 2500);
+    if (!cleanText) return null;
+
+    const voiceName = VALID_TTS_VOICES.has(voiceOrLang)
+        ? voiceOrLang
+        : voiceOrLang === 'hi'
+        ? 'Zephyr'
+        : 'Kore';
+
+    const key = `speech_wav_${voiceName}_${cleanText.slice(0, 60)}`;
+    const cached = dbService.getSavedResult('speech', key);
+    if (typeof cached === 'string' && cached.startsWith('data:audio/')) {
+        return cached;
     }
-    return audioData;
+
+    try {
+        const res = await authFetch('/api/ai/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: cleanText, voice: voiceName })
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data.audioBase64) {
+            const mime = data.mimeType || 'audio/wav';
+            const dataUrl = `data:${mime};base64,${data.audioBase64}`;
+            dbService.saveResult('speech', key, dataUrl);
+            return dataUrl;
+        }
+        return null;
+    } catch (e) {
+        console.warn("Speech generation error:", e);
+        return null;
+    }
 };
 
-export const connectLiveTutor = async (lang: Language, callbacks: any) => {
-    const ai = getAI();
-    return ai.live.connect({
-        model: 'gemini-2.5-flash-native-audio-preview-09-2025',
-        callbacks,
-        config: {
-            responseModalities: [Modality.AUDIO],
-            systemInstruction: `Academic tutor. ${getLangInstruction(lang)}`
-        }
+export interface LiveTutorConnection {
+    sendAudio: (base64Pcm16k: string) => void;
+    close: () => void;
+}
+
+/**
+ * Opens an authenticated WebSocket bridge to /api/live backed by Gemini Live (gemini-3.8-live).
+ */
+export const connectLiveTutor = async (
+    lang: Language,
+    callbacks: {
+        onopen?: () => void;
+        onaudio?: (base64Pcm24k: string) => void;
+        oninterrupted?: () => void;
+        onerror?: (err: string) => void;
+        onclose?: () => void;
+    }
+): Promise<LiveTutorConnection> => {
+    const token = await getAuthToken();
+    if (!token) {
+        throw new Error("Please sign in to start a Live Voice Tutor session.");
+    }
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const voice = lang === 'hi' ? 'Zephyr' : 'Kore';
+    const wsUrl = `${protocol}//${window.location.host}/api/live?token=${encodeURIComponent(token)}&lang=${encodeURIComponent(lang)}&voice=${encodeURIComponent(voice)}`;
+
+    return new Promise((resolve, reject) => {
+        const ws = new WebSocket(wsUrl);
+        let settled = false;
+
+        ws.onmessage = (event) => {
+            try {
+                const msg = JSON.parse(event.data);
+                if (msg.type === 'ready') {
+                    if (!settled) {
+                        settled = true;
+                        callbacks.onopen?.();
+                        resolve({
+                            sendAudio: (base64Pcm16k: string) => {
+                                if (ws.readyState === WebSocket.OPEN) {
+                                    ws.send(JSON.stringify({ type: 'audio', data: base64Pcm16k }));
+                                }
+                            },
+                            close: () => {
+                                try {
+                                    ws.close(1000, 'Session ended by user');
+                                } catch {
+                                    // ignore
+                                }
+                            }
+                        });
+                    }
+                } else if (msg.type === 'audio' && msg.data) {
+                    callbacks.onaudio?.(msg.data);
+                } else if (msg.type === 'interrupted') {
+                    callbacks.oninterrupted?.();
+                } else if (msg.type === 'error') {
+                    const errMsg = msg.message || 'Live voice session error.';
+                    callbacks.onerror?.(errMsg);
+                    if (!settled) {
+                        settled = true;
+                        reject(new Error(errMsg));
+                    }
+                }
+            } catch {
+                // ignore malformed frames
+            }
+        };
+
+        ws.onerror = () => {
+            const errMsg = 'Unable to connect to live voice server.';
+            callbacks.onerror?.(errMsg);
+            if (!settled) {
+                settled = true;
+                reject(new Error(errMsg));
+            }
+        };
+
+        ws.onclose = () => {
+            callbacks.onclose?.();
+            if (!settled) {
+                settled = true;
+                reject(new Error('Voice session closed before becoming ready.'));
+            }
+        };
     });
 };
 
@@ -1125,7 +1402,7 @@ export const generateStudyBuddyLesson = async (topic: string, level: string, lan
 
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Masterclass tutor on "${topic}" for ${level}. ${getLangInstruction(lang)}`,
         config: {
             responseMimeType: "application/json",
@@ -1152,7 +1429,7 @@ export const analyzeCode = async (code: string, lang: string, mode: string, targ
 
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Code ${mode}: ${code}. ${targetLang ? 'Target: ' + targetLang : ''}`,
         config: {
             responseMimeType: "application/json",
@@ -1184,7 +1461,7 @@ export const generateMindMapData = async (topic: string, lang: Language): Promis
 
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Mind map tree for ${topic}. ${getLangInstruction(lang)}`,
         config: {
             responseMimeType: "application/json",
@@ -1214,7 +1491,7 @@ export const generateMindMapData = async (topic: string, lang: Language): Promis
 export const generateCareerRoadmap = async (interests: string, strengths: string, subjects: string, lang: Language): Promise<CareerRoadmap[]> => {
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Career roadmap for interests: ${interests}, strengths: ${strengths}. ${getLangInstruction(lang)}`,
         config: {
             responseMimeType: "application/json",
@@ -1244,7 +1521,7 @@ export const generateStudyPlan = async (exam: string, days: number, subjects: st
 
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Study plan for ${exam} (${days} days). ${getLangInstruction(lang)}`,
         config: {
             responseMimeType: "application/json",
@@ -1280,7 +1557,7 @@ export const fetchCompetitionTopics = async (exam: string, subject: string, lang
 
     const ai = getAI();
     const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: 'gemini-4-hydrogen',
         contents: `Priority topics for ${exam} in ${subject}. ${getLangInstruction(lang)}`,
         config: {
             responseMimeType: "application/json",

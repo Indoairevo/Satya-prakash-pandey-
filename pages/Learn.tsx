@@ -13,11 +13,14 @@ export const Learn: React.FC = () => {
   const [selectedLevel, setSelectedLevel] = useState<EducationLevel | null>(null);
   const [facts, setFacts] = useState<Fact[]>([]);
   const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const observerTarget = useRef(null);
+  const observerTarget = useRef<HTMLDivElement | null>(null);
+  const inFlightRef = useRef(false);
 
   const handleLevelSelect = async (level: EducationLevel) => {
     setSelectedLevel(level);
+    setHasMore(true);
     const cachedFacts = dbService.getFacts(selectedSubject!, level);
     if (cachedFacts.length > 0) {
       setFacts(cachedFacts);
@@ -27,30 +30,46 @@ export const Learn: React.FC = () => {
     }
   };
 
-  const loadMoreFacts = async (subj: Subject, lvl: EducationLevel, reset = false) => {
+  const loadMoreFacts = useCallback(async (subj: Subject, lvl: EducationLevel, reset = false) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setLoading(true);
-    // Fetch from AI
-    const newFacts = await fetchFacts(subj, lvl, language, 6);
-    
-    if (newFacts.length > 0) {
-      dbService.saveFacts(subj, lvl, newFacts);
-    }
+    try {
+      const newFacts = await fetchFacts(subj, lvl, language, 6);
+      if (newFacts.length === 0) {
+        setHasMore(false);
+        return;
+      }
 
-    if (reset) {
+      dbService.saveFacts(subj, lvl, newFacts);
+
+      if (reset) {
         setFacts(dbService.getFacts(subj, lvl));
-    } else {
+      } else {
         setFacts(prev => {
-          const combined = [...prev, ...newFacts];
-          return Array.from(new Map(combined.map(item => [item.content, item])).values());
+          const existingKeys = new Set(prev.map(item => item.content));
+          const uniqueAdditions = newFacts.filter(item => !existingKeys.has(item.content));
+          if (uniqueAdditions.length === 0) {
+            setHasMore(false);
+            return prev;
+          }
+          return [...prev, ...uniqueAdditions];
         });
+      }
+    } catch (err) {
+      console.error('Failed to fetch facts:', err);
+      setHasMore(false);
+    } finally {
+      inFlightRef.current = false;
+      setLoading(false);
     }
-    setLoading(false);
-  };
+  }, [language]);
 
   const resetSelection = () => {
     setSelectedSubject(null);
     setSelectedLevel(null);
     setFacts([]);
+    setHasMore(true);
   };
 
   const handleCopyFact = (fact: Fact) => {
@@ -71,7 +90,6 @@ export const Learn: React.FC = () => {
         await navigator.share(shareData);
       } else {
         handleCopyFact(fact);
-        alert("Sharing not supported. Fact copied!");
       }
     } catch (err) {
       console.error("Error sharing:", err);
@@ -80,10 +98,10 @@ export const Learn: React.FC = () => {
 
   const handleObserver = useCallback((entries: IntersectionObserverEntry[]) => {
       const target = entries[0];
-      if (target.isIntersecting && !loading && selectedSubject && selectedLevel) {
+      if (target.isIntersecting && !loading && hasMore && selectedSubject && selectedLevel) {
           loadMoreFacts(selectedSubject, selectedLevel, false);
       }
-  }, [loading, selectedSubject, selectedLevel]);
+  }, [loading, hasMore, selectedSubject, selectedLevel, loadMoreFacts]);
 
   useEffect(() => {
       const observer = new IntersectionObserver(handleObserver, {
@@ -232,12 +250,24 @@ export const Learn: React.FC = () => {
               </div>
               
             <div ref={observerTarget} className="flex justify-center py-12">
-                {loading && (
+                {loading ? (
                     <div className="bg-white px-8 py-4 rounded-full shadow-lg border border-slate-100 flex items-center gap-3 animate-bounce">
                         <Loader2 className="w-6 h-6 text-indigo-600 animate-spin" />
                         <span className="font-black text-slate-600 text-sm uppercase tracking-widest">Discovering...</span>
                     </div>
-                )}
+                ) : !hasMore && facts.length > 0 ? (
+                    <button
+                        onClick={() => {
+                            if (selectedSubject && selectedLevel) {
+                                setHasMore(true);
+                                loadMoreFacts(selectedSubject, selectedLevel, false);
+                            }
+                        }}
+                        className="px-6 py-3 rounded-2xl bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 font-bold text-xs uppercase tracking-widest transition-colors"
+                    >
+                        Load More Facts
+                    </button>
+                ) : null}
             </div>
         </div>
       )}

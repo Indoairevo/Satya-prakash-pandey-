@@ -1,16 +1,35 @@
 import { SAVED_NEWS, SAVED_FACTS, SAVED_QUIZ, SAVED_ARTICLES, SAVED_PLANS, COMPETITION_DB } from '../data/permanentDB';
 import { NewsItem, Fact, Question, DeepDiveArticle, StudyPlan, MindMapNode, CareerRoadmap, CompetitionTopic, GeoResult, DocAnalysisResult, CodeSnippet, UserProgress, ModelPaper, ChatMessage, Subject, EducationLevel } from '../types';
+import {
+  sanitizeScopeSegment,
+  safeGetStorageItem,
+  safeSetStorageItem,
+  safeRemoveStorageItem,
+} from '../utils/safeStorage';
 
-const PREFIX = 'edu_v16_';
+const BASE_PREFIX = 'edu_v16_';
+let activeUserScope = 'anon';
+
+function scopedKey(key: string): string {
+  return `${BASE_PREFIX}${activeUserScope}_${key}`;
+}
 
 export const dbService = {
-  // CORE PERSISTENCE
-  get: (key: string) => {
-    const data = localStorage.getItem(PREFIX + key);
-    return data ? JSON.parse(data) : null;
+  setActiveUser: (uid: string | null | undefined) => {
+    activeUserScope = sanitizeScopeSegment(uid);
+  },
+
+  getActiveUserScope: (): string => activeUserScope,
+
+  // CORE PERSISTENCE (UID-scoped + crash-safe JSON parsing)
+  get: <T = any>(key: string): T | null => {
+    return safeGetStorageItem<T | null>(scopedKey(key), null);
   },
   save: (key: string, data: any) => {
-    localStorage.setItem(PREFIX + key, JSON.stringify(data));
+    safeSetStorageItem(scopedKey(key), data);
+  },
+  remove: (key: string) => {
+    safeRemoveStorageItem(scopedKey(key));
   },
 
   // FEATURE SPECIFIC
@@ -59,7 +78,12 @@ export const dbService = {
   // OFFLINE FALLBACKS & PERMANENT SAVES
   getNews: (): NewsItem[] => {
     const cached = dbService.get('news_cache') || [];
-    return [...SAVED_NEWS, ...cached].filter((v, i, a) => a.findIndex(t => t.id === v.id) === i);
+    return [...cached, ...SAVED_NEWS].filter((v, i, a) => a.findIndex(t => t.id === v.id || t.title === v.title) === i);
+  },
+  prependNews: (newItems: NewsItem[]) => {
+    const cached = dbService.get('news_cache') || [];
+    const updated = [...newItems, ...cached].filter((v, i, a) => a.findIndex(t => t.id === v.id || t.title === v.title) === i).slice(0, 100);
+    dbService.save('news_cache', updated);
   },
 
   // Get facts from cache or permanent storage
@@ -94,6 +118,15 @@ export const dbService = {
   // Save last generated quiz
   saveLastQuiz: (subject: Subject, level: EducationLevel, questions: Question[]) => {
     dbService.save(`quiz_${subject}_${level}`, questions);
+  },
+  saveAutomatedQuiz: (item: { id: string; subject: string; level: string; timestamp: number; questions: Question[] }) => {
+    const list = dbService.get('automated_quizzes') || [];
+    dbService.save('automated_quizzes', [item, ...list].slice(0, 50));
+    // Also update current last quiz for this subject/level
+    dbService.save(`quiz_${item.subject}_${item.level}`, item.questions);
+  },
+  getAutomatedQuizzes: (): { id: string; subject: string; level: string; timestamp: number; questions: Question[] }[] => {
+    return dbService.get('automated_quizzes') || [];
   },
 
   // Competition topics persistence

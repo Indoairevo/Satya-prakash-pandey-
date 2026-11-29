@@ -1,0 +1,129 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated learner profile, XP, streak, badges, and subject progress.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Firebase Auth UID" },
+        "name": { "type": "string", "description": "Display name" },
+        "email": { "type": "string", "description": "Optional email address" },
+        "phone": { "type": "string", "description": "Optional E.164 phone number" },
+        "picture": { "type": "string" },
+        "educationLevel": { "type": "string" },
+        "points": { "type": "number" },
+        "streak": { "type": "number" },
+        "joinedAt": { "type": "string" },
+        "badges": { "type": "array" },
+        "progress": { "type": "object" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "name", "educationLevel", "points", "streak", "joinedAt"]
+    },
+    "ChatSession": {
+      "title": "Chat Session",
+      "description": "Private AI Tutor conversation owned by a specific authenticated user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string" },
+        "model": { "type": "string" },
+        "updatedAt": { "type": "number" },
+        "messages": { "type": "array" }
+      },
+      "required": ["id", "userId", "title", "model", "updatedAt", "messages"]
+    },
+    "NewsItem": {
+      "title": "News Item",
+      "description": "Curated educational and current-affairs briefing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "category": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "date": { "type": "string" },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["id", "title", "summary", "category", "timestamp"]
+    },
+    "QuizRecord": {
+      "title": "Quiz Record",
+      "description": "Shared curated quiz bank item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "subject": { "type": "string" },
+        "level": { "type": "string" },
+        "timestamp": { "type": "number" },
+        "questions": { "type": "array" }
+      },
+      "required": ["id", "subject", "level", "timestamp", "questions"]
+    },
+    "FactItem": {
+      "title": "Fact Item",
+      "description": "Shared curated learning fact.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "subject": { "type": "string" },
+        "content": { "type": "string" },
+        "level": { "type": "string" }
+      },
+      "required": ["id", "subject", "content", "level"]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Role-marker document granting admin privileges to a UID.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string" },
+        "grantedAt": { "type": "number" }
+      },
+      "required": ["role"]
+    },
+    "DailyUsage": {
+      "title": "Daily Usage",
+      "description": "Per-user daily AI request counter keyed by IST date (YYYY-MM-DD).",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string" },
+        "count": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["dateKey", "count", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private learner profile keyed by Firebase UID."
+    },
+    "/users/{userId}/daily_usage/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyUsage" },
+      "description": "Daily AI doubt usage counter owned by the user."
+    },
+    "/edusphere_chat_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ChatSession" },
+      "description": "Private AI chat sessions scoped by userId."
+    },
+    "/edusphere_news/{newsId}": {
+      "schema": { "$ref": "#/entities/NewsItem" },
+      "description": "Read-only for signed-in learners, writable by verified admins."
+    },
+    "/edusphere_quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/QuizRecord" },
+      "description": "Read-only for signed-in learners, writable by verified admins."
+    },
+    "/edusphere_facts/{factId}": {
+      "schema": { "$ref": "#/entities/FactItem" },
+      "description": "Read-only for signed-in learners, writable by verified admins."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role directory readable by self/admins, writable only via Firebase custom claim."
+    }
+  }
+}

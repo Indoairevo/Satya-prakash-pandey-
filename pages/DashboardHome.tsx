@@ -1,191 +1,848 @@
-import React, { useEffect, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import {
+  motion,
+  AnimatePresence,
+  useScroll,
+  useTransform,
+  useSpring,
+  useReducedMotion,
+} from 'motion/react';
 import { useAppContext } from '../App';
+import { useDashboardScrollContainer } from '../components/Layout';
 import { fetchFacts } from '../services/geminiService';
 import { Fact, Subject } from '../types';
-import { Sparkles, RefreshCw } from 'lucide-react';
+import {
+  RefreshCw,
+  BookOpen,
+  Trophy,
+  FileText,
+  MessageSquare,
+  PenTool,
+  Layers,
+  Calendar,
+  Timer,
+  ArrowUpRight,
+  GraduationCap,
+  NotebookPen,
+  ClipboardCheck,
+  Upload,
+  Flame,
+  ArrowRight,
+} from 'lucide-react';
 
 export const DashboardHome: React.FC = () => {
-  const { user, language } = useAppContext();
+  const { user, language, t } = useAppContext();
+  const navigate = useNavigate();
+  const scrollContainerRef = useDashboardScrollContainer();
+  const heroCardRef = useRef<HTMLElement>(null);
+  const conceptSectionRef = useRef<HTMLElement>(null);
+  const shouldReduceMotion = useReducedMotion();
+
   const [dailyFact, setDailyFact] = useState<Fact | null>(null);
   const [loadingFact, setLoadingFact] = useState(false);
+  const [activeFlowStep, setActiveFlowStep] = useState(0);
+
+  const isHindi = language === 'hi';
+
+  // Container-aware scroll animations inside <main>
+  const { scrollYProgress: containerScroll } = useScroll(
+    scrollContainerRef ? { container: scrollContainerRef } : undefined
+  );
+  const smoothScroll = useSpring(containerScroll, {
+    stiffness: 115,
+    damping: 26,
+    restDelta: 0.001,
+  });
+
+  const heroParallaxY = useTransform(
+    smoothScroll,
+    [0, 0.35],
+    shouldReduceMotion ? [0, 0] : [0, -24]
+  );
+  const heroScale = useTransform(
+    smoothScroll,
+    [0, 0.35],
+    shouldReduceMotion ? [1, 1] : [1, 0.975]
+  );
+  const heroRotateX = useTransform(
+    smoothScroll,
+    [0, 0.35],
+    shouldReduceMotion ? [0, 0] : [0, 3]
+  );
+  const conceptParallaxY = useTransform(
+    smoothScroll,
+    [0.55, 1],
+    shouldReduceMotion ? [0, 0] : [16, 0]
+  );
 
   useEffect(() => {
     loadDailyFact();
-  }, []);
+  }, [language]);
 
   const loadDailyFact = async () => {
     setLoadingFact(true);
     try {
-        // Random subject for variety
-        const subjects: Subject[] = ['History', 'Geography', 'Mathematics', 'Physics', 'Biology', 'General Knowledge'];
-        const randomSubject = subjects[Math.floor(Math.random() * subjects.length)];
-        const facts = await fetchFacts(randomSubject, (user?.educationLevel as any) || 'Class 10', language, 1);
-        if (facts && facts.length > 0) {
-            setDailyFact(facts[0]);
-        }
+      const subjects: Subject[] = ['Physics', 'Chemistry', 'Mathematics', 'Biology'];
+      const randomSubject = subjects[Math.floor(Math.random() * subjects.length)];
+      const facts = await fetchFacts(
+        randomSubject,
+        (user?.educationLevel as any) || 'Class 10',
+        language,
+        1
+      );
+      if (facts && facts.length > 0) {
+        setDailyFact(facts[0]);
+      }
     } catch (e) {
-        console.error("Failed to load fact", e);
+      console.error('Failed to load fact', e);
     } finally {
-        setLoadingFact(false);
+      setLoadingFact(false);
     }
   };
 
-  const toolCategories = [
+  const studyFlowSteps = [
     {
-      title: "Core Learning",
-      items: [
-        { to: '/dashboard/news', label: "News Feed", emoji: "📰", bg: 'bg-blue-50 text-blue-600', desc: "Global Updates" },
-        { to: '/dashboard/learn', label: "Fact Zone", emoji: "💡", bg: 'bg-yellow-50 text-yellow-600', desc: "Daily Knowledge" },
-        { to: '/dashboard/deep-dive', label: "Deep Knowledge", emoji: "🧠", bg: 'bg-purple-50 text-purple-600', desc: "PhD Insights" },
-        { to: '/dashboard/quiz', label: "Quiz Hub", emoji: "🏆", bg: 'bg-orange-50 text-orange-600', desc: "Challenge Mode" },
-        { to: '/dashboard/flashcards', label: "AI Flashcards", emoji: "🎴", bg: 'bg-emerald-50 text-emerald-600', desc: "Smart Revision" },
-      ]
+      step: '01',
+      to: '/dashboard/documind',
+      titleHi: 'NCERT अध्याय PDF अपलोड',
+      titleEn: 'Upload NCERT Chapter PDF',
+      descHi: 'किताब या कोचिंग नोट्स अपलोड करें — हर पैराग्राफ पृष्ठ संख्या सहित इंडेक्स हो जाता है।',
+      descEn: 'Drop your chapter PDF — automatically chunked & indexed with page numbers.',
+      preview: isHindi
+        ? 'DocuMind RAG · पृष्ठ 204 सत्यापित'
+        : 'DocuMind RAG · Page 204 verified',
     },
     {
-      title: "AI Assistants",
-      items: [
-        { to: '/dashboard/chat', label: "AI Scholar Assistant", emoji: "🤖", bg: 'bg-indigo-600 text-white shadow-indigo-200', desc: "Ultimate AI Tutor", state: { tab: 'chat' } },
-        { to: '/dashboard/chat', label: "AI Doubt Chat", emoji: "💬", bg: 'bg-rose-50 text-rose-600', desc: "24/7 Support", state: { tab: 'chat' } },
-        { to: '/dashboard/chat', label: "AI Study Buddy", emoji: "📖", bg: 'bg-indigo-50 text-indigo-600', desc: "Step-by-Step", state: { tab: 'study-buddy' } },
-        { to: '/dashboard/chat', label: "Live Voice Tutor", emoji: "🎙️", bg: 'bg-slate-900 text-white', desc: "Talk to AI", state: { tab: 'live-tutor' } },
-      ]
+      step: '02',
+      to: '/dashboard/doubt-chat',
+      titleHi: 'हिंदी या अंग्रेज़ी में डाउट पूछें',
+      titleEn: 'Ask Doubts Step by Step',
+      descHi: 'गणित व विज्ञान के सूत्र और डेरिवेशन सरल भाषा में समझें।',
+      descEn: 'Understand derivations and numericals with rendered KaTeX formulas.',
+      preview: isHindi
+        ? 'AI Doubt Tutor · V = I × R · चरण-दर-चरण'
+        : 'AI Doubt Tutor · V = I × R · Step-by-step',
     },
     {
-      title: "Exam Mastery",
-      items: [
-        { to: '/dashboard/model-paper', label: "Model Paper Gen", emoji: "📄", bg: 'bg-purple-100 text-purple-700', desc: "Proctored Exam" },
-        { to: '/dashboard/questions-gen', label: "Question Bank", emoji: "🎓", bg: 'bg-amber-50 text-amber-600', desc: "Custom Practice" },
-        { to: '/dashboard/notes-gen', label: "Notes Generator", emoji: "✒️", bg: 'bg-emerald-50 text-emerald-600', desc: "Exam Revision" },
-        { to: '/dashboard/competition', label: "Competition Prep", emoji: "🎖️", bg: 'bg-red-50 text-red-600', desc: "UPSC/JEE/NEET" },
-      ]
+      step: '03',
+      to: '/dashboard/flashcards',
+      titleHi: 'फ्लैशकार्ड्स व नोट्स से दोहराव',
+      titleEn: 'Revise with Cards & Notes',
+      descHi: 'मुख्य सूत्र और परिभाषाएं परीक्षा से पहले तेजी से याद करें।',
+      descEn: 'Lock in key formulas and definitions with active recall cards.',
+      preview: isHindi
+        ? 'सक्रिय स्मरण · मुख्य सूत्र संग्रह'
+        : 'Active Recall · Core formula deck',
     },
     {
-      title: "Smart Productivity",
-      items: [
-        { to: '/dashboard/notebook', label: "My Notepad", emoji: "📓", bg: 'bg-amber-100 text-amber-700', desc: "Saved Notes" },
-        { to: '/dashboard/chat', label: "NotebookLM Clone", emoji: "🧪", bg: 'bg-cyan-50 text-cyan-600', desc: "Source Grounding", state: { tab: 'notebook-lm' } },
-        { to: '/dashboard/chat', label: "DocuMind", emoji: "📋", bg: 'bg-teal-50 text-teal-600', desc: "File Analysis", state: { tab: 'documind' } },
-        { to: '/dashboard/mindmap', label: "AI Mind Map", emoji: "🌳", bg: 'bg-sky-50 text-sky-600', desc: "Visual Trees" },
-        { to: '/dashboard/planner', label: "Study Architect", emoji: "📅", bg: 'bg-indigo-100 text-indigo-700', desc: "Strategic Plans" },
-        { to: '/dashboard/focus', label: "Focus Mode", emoji: "🍅", bg: 'bg-rose-50 text-rose-600', desc: "Pomodoro Timer" },
-      ]
+      step: '04',
+      to: '/dashboard/model-paper',
+      titleHi: 'बोर्ड पैटर्न मॉक टेस्ट दें',
+      titleEn: 'Take Board Pattern Mock Test',
+      descHi: 'टाइमर के साथ पेपर हल करें और प्रश्न-वार अंक योजना देखें।',
+      descEn: 'Practice timed board papers with section-wise marking scheme.',
+      preview: isHindi
+        ? 'बोर्ड मॉडल पेपर · 80 अंक · AI मूल्यांकन'
+        : 'Board Model Paper · 80 Marks · AI Grading',
     },
-    {
-      title: "Advanced Tools",
-      items: [
-        { to: '/dashboard/chat', label: "Code Lab", emoji: "💻", bg: 'bg-slate-800 text-white', desc: "AI Coding Tutor", state: { tab: 'code-lab' } },
-        { to: '/dashboard/chat', label: "LinguaSphere", emoji: "🌐", bg: 'bg-blue-100 text-blue-700', desc: "Translator", state: { tab: 'lingua-sphere' } },
-        { to: '/dashboard/chat', label: "Audio Studio", emoji: "🔊", bg: 'bg-amber-50 text-amber-600', desc: "Text to Speech", state: { tab: 'audio-studio' } },
-        { to: '/dashboard/cinematicstudio', label: "Cinematic Studio", emoji: "🎬", bg: 'bg-red-100 text-red-700', desc: "Veo 3.1 Videos" },
-        { to: '/dashboard/scholarlens', label: "Scholar Lens", emoji: "📷", bg: 'bg-emerald-100 text-emerald-700', desc: "Vision AI" },
-        { to: '/dashboard/scholarslides', label: "Scholar Slides", emoji: "📊", bg: 'bg-amber-100 text-amber-700', desc: "Deck Generator" },
-      ]
-    },
-    {
-      title: "Research & Data",
-      items: [
-        { to: '/dashboard/globalsearch', label: "Search Console", emoji: "🔍", bg: 'bg-indigo-50 text-indigo-600', desc: "Real-time Web" },
-        { to: '/dashboard/geoquest', label: "GeoQuest", emoji: "🌍", bg: 'bg-emerald-50 text-emerald-600', desc: "History & Maps" },
-        { to: '/dashboard/cloudnode', label: "CloudNode", emoji: "☁️", bg: 'bg-blue-50 text-blue-600', desc: "Data Insights" },
-        { to: '/dashboard/datasheet', label: "DataSheet AI", emoji: "📊", bg: 'bg-teal-50 text-teal-600', desc: "Table Generator" },
-        { to: '/dashboard/cinema', label: "CinemaHub", emoji: "📽️", bg: 'bg-rose-100 text-rose-700', desc: "Educational TV" },
-      ]
-    }
   ];
 
+  const supportTools = [
+    {
+      to: '/dashboard/flashcards',
+      labelHi: 'फ़्लैशकार्ड्स',
+      labelEn: 'Flashcards',
+      descHi: 'सूत्र और परिभाषाओं का त्वरित दोहराव',
+      descEn: 'Quick formula & definition cards',
+      metaHi: 'सक्रिय स्मरण',
+      metaEn: 'Active Recall',
+      icon: Layers,
+    },
+    {
+      to: '/dashboard/planner',
+      labelHi: 'स्टडी प्लानर',
+      labelEn: 'Study Planner',
+      descHi: 'बोर्ड परीक्षा का दैनिक टाइमटेबल',
+      descEn: 'Daily board revision schedule',
+      metaHi: 'समय-सारणी',
+      metaEn: 'Schedule',
+      icon: Calendar,
+    },
+    {
+      to: '/dashboard/notes-gen',
+      labelHi: 'नोट्स जनरेटर',
+      labelEn: 'Notes Generator',
+      descHi: 'अध्याय के संक्षिप्त परीक्षा नोट्स',
+      descEn: 'Concise exam revision notes',
+      metaHi: 'त्वरित सारांश',
+      metaEn: 'Quick Summary',
+      icon: PenTool,
+    },
+    {
+      to: '/dashboard/notebook',
+      labelHi: 'मेरी नोटबुक',
+      labelEn: 'Notebook',
+      descHi: 'सहेजे गए नोट्स और हल प्रश्न',
+      descEn: 'Your saved notes & solutions',
+      metaHi: 'स्थायी संग्रह',
+      metaEn: 'Saved Library',
+      icon: NotebookPen,
+    },
+    {
+      to: '/dashboard/questions-gen',
+      labelHi: 'प्रश्न बैंक',
+      labelEn: 'Question Bank',
+      descHi: 'अध्याय-वार अभ्यास प्रश्न',
+      descEn: 'Chapter-wise practice bank',
+      metaHi: 'बोर्ड अभ्यास',
+      metaEn: 'Board Practice',
+      icon: GraduationCap,
+    },
+    {
+      to: '/dashboard/focus',
+      labelHi: 'फ़ोकस टाइमर',
+      labelEn: 'Focus Timer',
+      descHi: 'बिना भटकाव पोमोडोरो सेशन',
+      descEn: 'Distraction-free Pomodoro timer',
+      metaHi: '25 मिनट फोकस',
+      metaEn: '25m Pomodoro',
+      icon: Timer,
+    },
+  ];
+
+  const subjectTickerItems = isHindi
+    ? [
+        { label: 'भौतिकी · विद्युत व प्रकाशिकी', to: '/dashboard/doubt-chat' },
+        { label: 'रसायन विज्ञान · रासायनिक समीकरण', to: '/dashboard/doubt-chat' },
+        { label: 'गणित · द्विघात व त्रिकोणमिति', to: '/dashboard/doubt-chat' },
+        { label: 'जीव विज्ञान · जैव प्रक्रम व आनुवंशिकी', to: '/dashboard/doubt-chat' },
+        { label: 'CBSE / राज्य बोर्ड · 80 अंक मॉडल पेपर', to: '/dashboard/model-paper' },
+        { label: 'DocuMind · NCERT PDF पृष्ठ-संदर्भ', to: '/dashboard/documind' },
+      ]
+    : [
+        { label: 'Physics · Electricity & Optics', to: '/dashboard/doubt-chat' },
+        { label: 'Chemistry · Chemical Reactions & Organic', to: '/dashboard/doubt-chat' },
+        { label: 'Mathematics · Calculus & Trigonometry', to: '/dashboard/doubt-chat' },
+        { label: 'Biology · Life Processes & Genetics', to: '/dashboard/doubt-chat' },
+        { label: 'CBSE / State Board · 80-Mark Model Papers', to: '/dashboard/model-paper' },
+        { label: 'DocuMind · Page-Cited NCERT PDF RAG', to: '/dashboard/documind' },
+      ];
+
   return (
-    <div className="space-y-12 animate-in fade-in duration-500 pb-20">
-      {/* Header Section */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 bg-white p-6 sm:p-8 rounded-2xl sm:rounded-[2.5rem] shadow-sm border border-slate-100 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-50 rounded-full blur-3xl -z-10 opacity-50" />
-        
-        <div className="z-10 flex items-center gap-4">
-          {user?.picture && (
-            <img 
-              src={user.picture} 
-              alt={user.name} 
-              className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl sm:rounded-3xl shadow-lg border-2 border-white object-cover"
-              referrerPolicy="no-referrer"
-            />
-          )}
-          <div>
-            <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tighter mb-1 sm:mb-2">Welcome back, {user?.name.split(' ')[0]}! 👋</h2>
-            <p className="text-slate-500 font-medium text-sm sm:text-lg">Your academic universe is ready for exploration.</p>
+    <div className="space-y-10 pb-12">
+      {/* MONUMENTAL DARK APPLE KEYNOTE WELCOME HERO — Container-Linked 3D Scroll Motion */}
+      <motion.section
+        ref={heroCardRef}
+        style={{
+          y: heroParallaxY,
+          scale: heroScale,
+          rotateX: heroRotateX,
+          transformPerspective: 1400,
+        }}
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+        className="relative overflow-hidden bg-night text-white p-7 sm:p-10 rounded-[34px] ring-device-dark"
+      >
+        {/* Subtle Editorial Ambient Light */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-28 -right-20 w-[420px] h-[420px] rounded-full bg-white/[0.06] blur-3xl animate-breathe"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-32 -left-16 w-[360px] h-[280px] rounded-full bg-sky-400/[0.06] blur-3xl animate-cloud-left"
+        />
+
+        <div className="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-end gap-8">
+          <div className="space-y-4 max-w-2xl">
+            <div className="flex items-center gap-3.5">
+              {user?.picture ? (
+                <img
+                  src={user.picture}
+                  alt={user.name || 'Student'}
+                  className="w-12 h-12 rounded-2xl border border-white/15 object-cover shrink-0"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className="w-12 h-12 rounded-2xl bg-white text-ink flex items-center justify-center font-semibold text-lg shrink-0"
+                >
+                  {user?.name?.charAt(0) || 'S'}
+                </div>
+              )}
+              <p className="text-xs sm:text-sm font-medium text-zinc-400">
+                {isHindi
+                  ? `कक्षा 9–12 बोर्ड · JEE/NEET फाउंडेशन · ${user?.educationLevel || 'Class 10'}`
+                  : `Class 9–12 Board · JEE/NEET Foundation · ${user?.educationLevel || 'Class 10'}`}
+              </p>
+            </div>
+
+            <h1 className="text-3xl sm:text-5xl font-semibold text-white tracking-[-0.035em] leading-[1.08]">
+              {isHindi ? (
+                <>
+                  नमस्ते, {user?.name?.split(' ')[0] || 'छात्र'} —{' '}
+                  <span className="text-accent-serif font-normal text-zinc-300">
+                    आज का अध्ययन लक्ष्य।
+                  </span>
+                </>
+              ) : (
+                <>
+                  Welcome back, {user?.name?.split(' ')[0] || 'Student'} —{' '}
+                  <span className="text-accent-serif font-normal text-zinc-300">
+                    built for deep focus.
+                  </span>
+                </>
+              )}
+            </h1>
+
+            <p className="text-sm sm:text-base text-zinc-300 leading-relaxed max-w-xl">
+              {isHindi
+                ? 'NCERT की PDF अपलोड करें, हिंदी या अंग्रेज़ी में चरण-दर-चरण डाउट पूछें, और बोर्ड पैटर्न टेस्ट दें।'
+                : 'Upload an NCERT chapter PDF, clear doubts with KaTeX math formulas, or practice a timed board mock paper.'}
+            </p>
+
+            {/* Primary & Secondary Apple Keynote Pill CTAs */}
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.025, y: -1 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => navigate('/dashboard/documind')}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[48px] rounded-full bg-white text-ink text-sm font-semibold hover:bg-zinc-100 transition-colors whitespace-nowrap"
+              >
+                <Upload className="w-4 h-4" aria-hidden="true" />
+                <span>{t.docUploadPdf}</span>
+              </motion.button>
+
+              <motion.button
+                type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => navigate('/dashboard/doubt-chat')}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[48px] rounded-full bg-white/[0.08] border border-white/15 text-white text-sm font-semibold hover:bg-white/15 transition-colors whitespace-nowrap"
+              >
+                <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                <span>{isHindi ? 'AI से डाउट पूछें' : 'Ask AI Doubt'}</span>
+              </motion.button>
+            </div>
+          </div>
+
+          {/* Right Dark-Glass Live Student Metrics */}
+          <div className="grid grid-cols-2 gap-3 w-full lg:w-auto shrink-0">
+            <div className="px-5 py-4 rounded-[22px] bg-white/[0.06] border border-white/10 min-w-[132px]">
+              <p className="text-xs font-medium text-zinc-400">{t.points || 'XP'}</p>
+              <p className="text-2xl font-semibold text-white tabular-nums mt-1">
+                {user?.points || 100}
+                <span className="text-xs font-normal text-zinc-400 ml-1">XP</span>
+              </p>
+            </div>
+            <div className="px-5 py-4 rounded-[22px] bg-white/[0.06] border border-white/10 min-w-[132px]">
+              <p className="text-xs font-medium text-zinc-400 inline-flex items-center gap-1">
+                <Flame className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                <span>{t.streak || (isHindi ? 'स्ट्रीक' : 'Streak')}</span>
+              </p>
+              <p className="text-2xl font-semibold text-white tabular-nums mt-1">
+                {user?.streak || 1}
+                <span className="text-xs font-normal text-zinc-400 ml-1">
+                  {isHindi ? 'दिन' : 'day'}
+                </span>
+              </p>
+            </div>
           </div>
         </div>
-        <div className="flex gap-3 sm:gap-4 z-10 w-full md:w-auto">
-            <div className="flex-1 md:flex-none text-center px-4 sm:px-6 py-2 sm:py-3 bg-white rounded-xl sm:rounded-2xl border border-indigo-100 shadow-sm">
-                <p className="text-[8px] sm:text-[10px] font-black text-indigo-400 uppercase tracking-widest">Points</p>
-                <p className="text-lg sm:text-2xl font-black text-indigo-600">{user?.points || 0} XP</p>
-            </div>
-            <div className="flex-1 md:flex-none text-center px-4 sm:px-6 py-2 sm:py-3 bg-white rounded-xl sm:rounded-2xl border border-emerald-100 shadow-sm">
-                <p className="text-[8px] sm:text-[10px] font-black text-emerald-400 uppercase tracking-widest">Level</p>
-                <p className="text-lg sm:text-2xl font-black text-emerald-600">{user?.educationLevel || 'N/A'}</p>
-            </div>
-        </div>
-      </div>
+      </motion.section>
 
-      {/* Daily Insight Card */}
-      <div className="bg-gradient-to-r from-indigo-600 to-purple-600 rounded-2xl sm:rounded-[2.5rem] p-6 sm:p-8 text-white shadow-xl relative overflow-hidden group">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 group-hover:scale-110 transition-transform duration-700" />
-        <div className="relative z-10">
-            <div className="flex justify-between items-start mb-4">
-                <div className="flex items-center gap-2 bg-white/20 backdrop-blur-md px-3 py-1 rounded-full border border-white/10">
-                    <Sparkles className="w-3 h-3 sm:w-4 sm:h-4 text-yellow-300" />
-                    <span className="text-[8px] sm:text-xs font-bold uppercase tracking-wider">Daily Insight</span>
-                </div>
-                <button onClick={loadDailyFact} className="p-2 hover:bg-white/10 rounded-full transition-colors" disabled={loadingFact}>
-                    <RefreshCw className={`w-4 h-4 sm:w-5 sm:h-5 ${loadingFact ? 'animate-spin' : ''}`} />
-                </button>
-            </div>
-            
-            {loadingFact ? (
-                <div className="h-20 sm:h-24 flex items-center justify-center">
-                    <div className="animate-pulse flex space-x-2">
-                        <div className="w-2 h-2 bg-white rounded-full"></div>
-                        <div className="w-2 h-2 bg-white rounded-full animation-delay-200"></div>
-                        <div className="w-2 h-2 bg-white rounded-full animation-delay-400"></div>
-                    </div>
-                </div>
-            ) : (
-                <div className="animate-in slide-in-from-bottom-4 duration-500">
-                    <h3 className="text-xl sm:text-3xl font-bold leading-snug mb-2">
-                        "{dailyFact?.content || "Did you know? The human brain processes images 60,000 times faster than text."}"
-                    </h3>
-                    <p className="text-indigo-200 font-medium text-[10px] sm:text-sm uppercase tracking-widest opacity-80">
-                        — {dailyFact?.subject || "Neuroscience"} • {dailyFact?.level || "General"}
+      {/* SLEEK SUBJECT QUICK-JUMP MARQUEE STRIP */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.6, delay: 0.12 }}
+        aria-label={isHindi ? 'NCERT विषय त्वरित लिंक' : 'NCERT subject quick links'}
+        className="relative overflow-hidden rounded-full bg-white border border-black/[0.08] py-2.5"
+      >
+        <div className="flex w-max animate-marquee gap-3 px-4 hover:[animation-play-state:paused]">
+          {[...subjectTickerItems, ...subjectTickerItems].map((item, idx) => (
+            <button
+              key={`${item.label}-${idx}`}
+              type="button"
+              onClick={() => navigate(item.to)}
+              className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-paper border border-black/[0.06] hover:bg-ink hover:text-white text-xs font-semibold text-ink transition-colors whitespace-nowrap"
+            >
+              <span>{item.label}</span>
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      </motion.div>
+
+      {/* SECTION 01: ASYMMETRIC ARCHITECTURAL BENTO — 3 HERO STUDY PILLARS */}
+      <section className="space-y-5">
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          className="flex flex-col sm:flex-row sm:items-end justify-between gap-2"
+        >
+          <div>
+            <p className="text-xs font-medium text-muted">
+              {isHindi ? '01 · मुख्य अध्ययन स्तंभ' : '01 · Core Study Workspace'}
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-semibold text-ink tracking-[-0.03em] mt-1">
+              {isHindi ? (
+                <>
+                  आज की पढ़ाई{' '}
+                  <span className="text-accent-serif font-normal">यहीं से शुरू करें।</span>
+                </>
+              ) : (
+                <>
+                  Choose your{' '}
+                  <span className="text-accent-serif font-normal">study focus.</span>
+                </>
+              )}
+            </h2>
+          </div>
+          <span className="text-xs font-medium text-muted">
+            {isHindi ? '3 फ्लैगशिप AI स्तंभ' : '3 flagship NCERT pillars'}
+          </span>
+        </motion.div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Flagship Wide Dark Card: 01. DocuMind PDF RAG */}
+          <motion.div
+            initial={{ opacity: 0, y: 24, scale: 0.98 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            whileHover={shouldReduceMotion ? undefined : { y: -5 }}
+            viewport={{ once: true, amount: 0.15 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            className="lg:col-span-7 bg-night-2 text-white rounded-[34px] p-7 sm:p-8 ring-device-dark flex flex-col justify-between gap-7 relative overflow-hidden"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-20 -right-20 w-64 h-64 rounded-full bg-white/[0.05] blur-3xl animate-breathe"
+            />
+
+            <div className="relative z-10 space-y-4">
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <span className="inline-flex items-center gap-2 text-white font-semibold">
+                  <FileText className="w-4 h-4" aria-hidden="true" />
+                  <span>01 / 03 · DocuMind PDF RAG</span>
+                </span>
+                <span className="font-mono">
+                  {isHindi ? 'स्थायी लाइब्रेरी' : 'Persistent Library'}
+                </span>
+              </div>
+
+              <h3 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] leading-snug">
+                {isHindi ? 'DocuMind — PDF से Doubt Solve' : 'DocuMind — NCERT PDF & Notes AI'}
+              </h3>
+
+              <p className="text-sm sm:text-[15px] text-zinc-300 leading-relaxed max-w-xl">
+                {isHindi
+                  ? 'अपनी NCERT किताब की PDF या नोट्स अपलोड करें और किसी भी पैराग्राफ का सटीक पृष्ठ-संदर्भ सहित उत्तर पाएं।'
+                  : 'Upload your NCERT chapter PDF or study notes and get exact page-cited answers directly from your syllabus.'}
+              </p>
+
+              {/* Live Dark-Glass Citation Strip */}
+              <div className="bg-night-3 border border-line-dark rounded-2xl p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                    <BookOpen className="w-4 h-4 text-white" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">
+                      {isHindi
+                        ? 'NCERT_Class10_Science_Ch12.pdf'
+                        : 'NCERT_Class10_Science_Ch12.pdf'}
                     </p>
+                    <p className="text-xs text-zinc-400 truncate">
+                      {isHindi
+                        ? 'पृष्ठ 204 · भाग #3 — सीधे किताब से सत्यापित'
+                        : 'Page 204 · Section #3 — verified from textbook'}
+                    </p>
+                  </div>
                 </div>
-            )}
-        </div>
-      </div>
-
-      {toolCategories.map((cat, idx) => (
-        <div key={idx} className="space-y-6">
-            <h3 className="text-xs font-black text-slate-400 uppercase tracking-[0.4em] ml-4 flex items-center gap-4">
-                {cat.title}
-                <div className="h-px bg-slate-100 flex-1" />
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                {cat.items.map((tool) => (
-                    <NavLink
-                        key={tool.label}
-                        to={tool.to}
-                        state={tool.state}
-                        className="group bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm hover:shadow-xl transition-all hover:-translate-y-1 active:scale-95 relative overflow-hidden"
-                    >
-                        <div className={`absolute top-0 right-0 w-24 h-24 ${tool.bg.split(' ')[0]} rounded-bl-[60px] opacity-10 group-hover:scale-150 transition-transform duration-500`} />
-                        <div className={`w-16 h-16 ${tool.bg} rounded-2xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform text-3xl shadow-sm relative z-10`}>
-                        {tool.emoji}
-                        </div>
-                        <h3 className="font-black text-slate-900 mb-1 relative z-10">{tool.label}</h3>
-                        <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest relative z-10">{tool.desc}</p>
-                    </NavLink>
-                ))}
+                <span className="text-xs font-mono text-zinc-300 shrink-0 hidden sm:inline">
+                  RAG Ready
+                </span>
+              </div>
             </div>
+
+            <div className="relative z-10 flex flex-col sm:flex-row gap-3">
+              <NavLink
+                to="/dashboard/documind"
+                className="flex-1 inline-flex items-center justify-between px-5 h-12 rounded-full bg-white text-ink hover:bg-zinc-100 text-sm font-semibold transition-colors"
+              >
+                <span>{isHindi ? 'PDF अपलोड करें' : 'Upload NCERT PDF'}</span>
+                <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+              </NavLink>
+              <NavLink
+                to="/dashboard/notes-gen"
+                className="inline-flex items-center justify-center gap-2 px-5 h-12 rounded-full border border-white/15 bg-white/[0.06] text-zinc-200 hover:bg-white/12 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+              >
+                <PenTool className="w-4 h-4" aria-hidden="true" />
+                <span>{isHindi ? 'शॉर्ट नोट्स बनाएं' : 'Quick Notes'}</span>
+              </NavLink>
+            </div>
+          </motion.div>
+
+          {/* Right Stack: 02. AI Doubt Solver + 03. Model Paper & Quiz */}
+          <div className="lg:col-span-5 grid grid-cols-1 gap-5">
+            {/* 02. AI Doubt Solver */}
+            <motion.div
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              whileInView={{ opacity: 1, y: 0, scale: 1 }}
+              whileHover={shouldReduceMotion ? undefined : { y: -5 }}
+              viewport={{ once: true, amount: 0.15 }}
+              transition={{ duration: 0.5, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+              className="bg-white text-ink rounded-[34px] p-6 sm:p-7 border border-black/[0.08] shadow-[0_6px_24px_-8px_rgba(0,0,0,0.05)] hover:border-black/20 flex flex-col justify-between gap-5 transition-all"
+            >
+              <div>
+                <div className="flex items-center justify-between text-xs text-muted">
+                  <span className="inline-flex items-center gap-2 text-ink font-semibold">
+                    <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                    <span>02 / 03</span>
+                  </span>
+                  <span>{isHindi ? 'हिंदी + English · KaTeX' : 'Hindi + English · KaTeX'}</span>
+                </div>
+                <h3 className="text-xl font-semibold text-ink tracking-[-0.025em] mt-3">
+                  AI Doubt Solver + Tutor
+                </h3>
+                <p className="text-sm text-slate-600 leading-relaxed mt-2">
+                  {isHindi
+                    ? 'हिंदी या अंग्रेज़ी में चरण-दर-चरण समझें — किसी भी NCERT सूत्र, डेरिवेशन या प्रश्न का स्पष्ट हल।'
+                    : 'Step-by-step explanations in Hindi or English — master any NCERT formula, derivation, or textbook question.'}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <NavLink
+                  to="/dashboard/doubt-chat"
+                  className="flex-1 inline-flex items-center justify-between px-5 h-11 rounded-full bg-ink text-white hover:bg-black text-sm font-semibold transition-colors"
+                >
+                  <span>{isHindi ? 'प्रश्न पूछें' : 'Ask a Doubt'}</span>
+                  <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                </NavLink>
+                <NavLink
+                  to="/dashboard/study-buddy"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 h-11 rounded-full bg-paper text-ink border border-black/10 hover:bg-black/[0.04] text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{isHindi ? 'स्टेप ट्यूटर' : 'Step Tutor'}</span>
+                </NavLink>
+              </div>
+            </motion.div>
+
+            {/* 03. Model Paper & Board Quiz */}
+            <motion.div
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              whileInView={{ opacity: 1, y: 0, scale: 1 }}
+              whileHover={shouldReduceMotion ? undefined : { y: -5 }}
+              viewport={{ once: true, amount: 0.15 }}
+              transition={{ duration: 0.5, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              className="bg-white text-ink rounded-[34px] p-6 sm:p-7 border border-black/[0.08] shadow-[0_6px_24px_-8px_rgba(0,0,0,0.05)] hover:border-black/20 flex flex-col justify-between gap-5 transition-all"
+            >
+              <div>
+                <div className="flex items-center justify-between text-xs text-muted">
+                  <span className="inline-flex items-center gap-2 text-ink font-semibold">
+                    <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>03 / 03</span>
+                  </span>
+                  <span>{isHindi ? '80 अंक बोर्ड पैटर्न' : '80-Mark Board Pattern'}</span>
+                </div>
+                <h3 className="text-xl font-semibold text-ink tracking-[-0.025em] mt-3">
+                  {isHindi ? 'मॉडल पेपर और क्विज़' : 'Model Paper & Board Quiz'}
+                </h3>
+                <p className="text-sm text-slate-600 leading-relaxed mt-2">
+                  {isHindi
+                    ? 'कक्षा 9–12 बोर्ड और JEE/NEET फाउंडेशन पैटर्न पर आधारित मॉक पेपर व क्विज़ दें और तुरंत मूल्यांकन पाएं।'
+                    : 'Take Class 9–12 Board & JEE/NEET Foundation mock tests and chapter quizzes with instant AI grading.'}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <NavLink
+                  to="/dashboard/model-paper"
+                  className="flex-1 inline-flex items-center justify-between px-5 h-11 rounded-full bg-ink text-white hover:bg-black text-sm font-semibold transition-colors"
+                >
+                  <span>{isHindi ? 'मॉडल पेपर बनाएं' : 'Start Model Paper'}</span>
+                  <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                </NavLink>
+                <NavLink
+                  to="/dashboard/quiz"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 h-11 rounded-full bg-paper text-ink border border-black/10 hover:bg-black/[0.04] text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{isHindi ? 'क्विज़ दें' : 'Quiz'}</span>
+                </NavLink>
+              </div>
+            </motion.div>
+          </div>
         </div>
-      ))}
+      </section>
+
+      {/* SECTION 02: PITCH-BLACK INTERACTIVE 4-STEP NCERT STUDY WORKFLOW */}
+      <motion.section
+        initial={{ opacity: 0, y: 24 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.18 }}
+        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+        className="bg-night text-white rounded-[34px] p-7 sm:p-9 border border-line-dark ring-device-dark space-y-6"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium text-zinc-400">
+              {isHindi ? '02 · दैनिक अध्ययन प्रवाह' : '02 · Guided NCERT Study Flow'}
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-[-0.03em] mt-1">
+              {isHindi ? (
+                <>
+                  अध्याय PDF से बोर्ड तैयारी —{' '}
+                  <span className="text-accent-serif font-normal text-zinc-300">4 चरणों में।</span>
+                </>
+              ) : (
+                <>
+                  Chapter PDF to board mastery in{' '}
+                  <span className="text-accent-serif font-normal text-zinc-300">4 steps.</span>
+                </>
+              )}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate(studyFlowSteps[activeFlowStep].to)}
+            className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[42px] rounded-full bg-white text-ink text-xs sm:text-sm font-semibold hover:bg-zinc-100 transition-colors self-start sm:self-auto whitespace-nowrap"
+          >
+            <span>
+              {isHindi
+                ? `चरण ${studyFlowSteps[activeFlowStep].step} खोलें`
+                : `Launch Step ${studyFlowSteps[activeFlowStep].step}`}
+            </span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {studyFlowSteps.map((item, idx) => {
+            const isSelected = activeFlowStep === idx;
+            return (
+              <motion.div
+                key={item.step}
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                whileHover={shouldReduceMotion ? undefined : { y: -3 }}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={{ duration: 0.42, delay: idx * 0.06 }}
+                onClick={() => setActiveFlowStep(idx)}
+                onDoubleClick={() => navigate(item.to)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setActiveFlowStep(idx);
+                  }
+                }}
+                aria-pressed={isSelected}
+                className={`cursor-pointer p-5 rounded-[24px] border text-left transition-all flex flex-col justify-between min-h-[164px] ${
+                  isSelected
+                    ? 'bg-white text-ink border-white shadow-[0_14px_34px_rgba(0,0,0,0.45)]'
+                    : 'bg-night-2 text-white border-line-dark hover:border-white/25'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`text-xs font-mono tabular-nums ${
+                      isSelected ? 'text-slate-600 font-semibold' : 'text-zinc-400'
+                    }`}
+                  >
+                    {item.step} / 04
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate(item.to);
+                    }}
+                    aria-label={isHindi ? item.titleHi : item.titleEn}
+                    className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                      isSelected ? 'text-ink hover:underline' : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    <span>{isHindi ? 'खोलें' : 'Open'}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="mt-4">
+                  <h3 className="text-sm sm:text-base font-semibold leading-snug">
+                    {isHindi ? item.titleHi : item.titleEn}
+                  </h3>
+                  <p
+                    className={`text-xs mt-1.5 leading-relaxed ${
+                      isSelected ? 'text-slate-600' : 'text-zinc-400'
+                    }`}
+                  >
+                    {isHindi ? item.descHi : item.descEn}
+                  </p>
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
+      </motion.section>
+
+      {/* SECTION 03: 6 SUPPORT REVISION TOOLS (Architectural Sculptural Bento) */}
+      <section className="space-y-4">
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.45 }}
+          className="flex items-end justify-between gap-3"
+        >
+          <div>
+            <p className="text-xs font-medium text-muted">
+              {isHindi ? '03 · रिवीज़न और अभ्यास' : '03 · Revision & Practice'}
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-semibold text-ink tracking-[-0.03em] mt-1">
+              {isHindi ? 'सहायक रिवीज़न टूल्स' : 'Revision & Study Tools'}
+            </h2>
+          </div>
+          <span className="text-xs font-medium text-muted">
+            {isHindi ? '6 सक्रिय टूल्स' : '6 active tools'}
+          </span>
+        </motion.div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {supportTools.map((tool, idx) => {
+            const Icon = tool.icon;
+            return (
+              <motion.div
+                key={tool.to}
+                initial={{ opacity: 0, y: 22 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                whileHover={shouldReduceMotion ? undefined : { y: -4 }}
+                viewport={{ once: true, amount: 0.15 }}
+                transition={{
+                  duration: 0.45,
+                  delay: idx * 0.05,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+              >
+                <NavLink
+                  to={tool.to}
+                  className="group p-5 rounded-[28px] bg-white border border-black/[0.08] hover:border-black/25 shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:shadow-[0_14px_30px_-10px_rgba(0,0,0,0.09)] transition-all flex items-center gap-4 min-h-[92px]"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-paper border border-black/[0.06] flex items-center justify-center text-ink group-hover:bg-ink group-hover:text-white transition-all duration-300 group-hover:scale-105 shrink-0">
+                    <Icon className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-medium text-muted">
+                      {isHindi ? tool.metaHi : tool.metaEn}
+                    </p>
+                    <h3 className="font-semibold text-[15px] text-ink truncate mt-0.5">
+                      {isHindi ? tool.labelHi : tool.labelEn}
+                    </h3>
+                    <p className="text-xs text-slate-600 truncate mt-0.5">
+                      {isHindi ? tool.descHi : tool.descEn}
+                    </p>
+                  </div>
+                  <ArrowUpRight
+                    className="w-4 h-4 text-slate-500 group-hover:text-ink shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    aria-hidden="true"
+                  />
+                </NavLink>
+              </motion.div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* SECTION 04: EDITORIAL DAILY NCERT CONCEPT BRIEF */}
+      <motion.section
+        ref={conceptSectionRef}
+        style={{ y: conceptParallaxY }}
+        initial={{ opacity: 0, y: 24 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.2 }}
+        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+        className="bg-white rounded-[34px] p-7 sm:p-9 border border-black/[0.08] shadow-[0_8px_30px_-12px_rgba(0,0,0,0.06)]"
+      >
+        <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
+          <p className="text-xs sm:text-sm font-medium text-muted">
+            {isHindi
+              ? '04 · आज का NCERT कॉन्सेप्ट · कक्षा 9–12 रिवीज़न'
+              : '04 · Daily NCERT Concept · Class 9–12 Revision'}
+          </p>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard/doubt-chat')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-ink text-white hover:bg-black text-xs font-semibold transition-colors"
+            >
+              <span>{isHindi ? 'AI से समझें' : 'Ask AI Tutor'}</span>
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={loadDailyFact}
+              disabled={loadingFact}
+              aria-label={isHindi ? 'नया कॉन्सेप्ट लोड करें' : 'Refresh daily concept'}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-black/12 bg-paper hover:bg-black/[0.04] text-xs font-semibold text-ink transition-colors"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loadingFact ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{isHindi ? 'नया कॉन्सेप्ट' : 'Refresh'}</span>
+            </button>
+          </div>
+        </div>
+
+        <AnimatePresence mode="wait">
+          {loadingFact ? (
+            <motion.div
+              key="loading"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="py-4"
+            >
+              <p className="text-sm text-muted">
+                {isHindi ? 'NCERT कॉन्सेप्ट लोड हो रहा है…' : 'Loading NCERT concept…'}
+              </p>
+            </motion.div>
+          ) : (
+            <motion.div
+              key={dailyFact?.content || 'default'}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.35 }}
+            >
+              <p className="text-lg sm:text-2xl font-medium leading-relaxed text-ink tracking-[-0.02em] max-w-4xl">
+                &ldquo;
+                {dailyFact?.content ||
+                  (isHindi
+                    ? 'NCERT के हर अध्याय के अंत में दिए गए उदाहरण और बॉक्स प्रश्न बोर्ड व JEE/NEET फाउंडेशन में सीधे पूछे जाते हैं।'
+                    : 'Solved examples and highlighted NCERT boxes form the direct foundation for Board exams and JEE/NEET concepts.')}
+                &rdquo;
+              </p>
+              <p className="mt-4 text-xs sm:text-sm font-medium text-muted">
+                {dailyFact?.subject || (isHindi ? 'NCERT विज्ञान' : 'NCERT Science')} ·{' '}
+                {dailyFact?.level || user?.educationLevel || 'Class 10'}
+              </p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.section>
     </div>
   );
 };

@@ -34,6 +34,8 @@ export const Competition: React.FC = () => {
     const [mockPaperMode, setMockPaperMode] = useState(false);
     const [quizQuestions, setQuizQuestions] = useState<Question[]>([]);
     const [questionCount, setQuestionCount] = useState(10);
+    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [pendingNextMode, setPendingNextMode] = useState<'quiz' | 'mock' | null>(null);
 
     // Exam Categories
     const DIRECT_ACCESS_EXAMS = ['JEE Mains', 'JEE Advanced', 'NEET', 'NDA'];
@@ -137,15 +139,16 @@ export const Competition: React.FC = () => {
                     if (chunk.questions.length > 0) finalQuestions = chunk.questions;
                 }
                 if (finalQuestions.length > 0) {
+                    setErrorMessage(null);
                     dbService.saveResult('quiz', cacheKey, finalQuestions);
                     setQuizQuestions(finalQuestions);
                     setQuizMode(true);
                 } else {
-                    alert("Failed to generate quiz. Please try again.");
+                    setErrorMessage("Failed to generate quiz. Please try again.");
                 }
             } catch (e) {
                 console.error(e);
-                alert("An error occurred while generating the quiz.");
+                setErrorMessage("An error occurred while generating the quiz. Please try again.");
             }
             setIsGenerating(false);
         }
@@ -174,15 +177,16 @@ export const Competition: React.FC = () => {
                     if (chunk.questions.length > 0) finalQuestions = chunk.questions;
                 }
                 if (finalQuestions.length > 0) {
+                    setErrorMessage(null);
                     dbService.saveResult('mock', cacheKey, finalQuestions);
                     setQuizQuestions(finalQuestions);
                     setMockPaperMode(true);
                 } else {
-                    alert("Failed to generate mock paper. Please try again.");
+                    setErrorMessage("Failed to generate mock paper. Please try again.");
                 }
             } catch (error) {
                 console.error("Mock paper generation failed", error);
-                alert("An error occurred while generating the mock paper.");
+                setErrorMessage("An error occurred while generating the mock paper.");
             } finally {
                 setIsGenerating(false);
             }
@@ -193,7 +197,7 @@ export const Competition: React.FC = () => {
         if (selectedExam === 'PGT' && selectedSubject === 'Sociology') {
             const paperData = selectedPaper === 2 ? PGT_SOCIOLOGY_QUESTIONS_2 : PGT_SOCIOLOGY_QUESTIONS;
             dbService.saveResult('mock', cacheKey, paperData);
-            setQuizQuestions(paperData); // All 125 questions
+            setQuizQuestions(paperData);
             setMockPaperMode(true);
         } else {
             // Fallback to AI
@@ -207,15 +211,16 @@ export const Competition: React.FC = () => {
                     if (chunk.questions.length > 0) finalQuestions = chunk.questions;
                 }
                 if (finalQuestions.length > 0) {
+                    setErrorMessage(null);
                     dbService.saveResult('mock', cacheKey, finalQuestions);
                     setQuizQuestions(finalQuestions);
                     setMockPaperMode(true);
                 } else {
-                    alert("Failed to generate mock paper. Please try again.");
+                    setErrorMessage("Failed to generate mock paper. Please try again.");
                 }
             } catch (e) {
                 console.error(e);
-                alert("An error occurred while generating the mock paper.");
+                setErrorMessage("An error occurred while generating the mock paper.");
             }
             setIsGenerating(false);
         }
@@ -234,7 +239,8 @@ export const Competition: React.FC = () => {
         const iterator = streamGeminiResponse(prompt);
         let text = '';
         for await (const chunk of iterator) {
-            text += chunk;
+            const chunkText = typeof chunk === 'string' ? chunk : (chunk?.text || '');
+            text += chunkText;
             setContent(text);
         }
         setIsStreaming(false);
@@ -242,19 +248,17 @@ export const Competition: React.FC = () => {
         addXP(60);
     };
 
-    // Effect to auto-start quiz when level changes via Next Level button
-    const [autoStartNextLevel, setAutoStartNextLevel] = useState(false);
-
+    // Effect to auto-start next level quiz or mock paper reliably
     useEffect(() => {
-        if (autoStartNextLevel) {
-            if (quizMode) {
-                startQuiz();
-            } else if (mockPaperMode) {
-                startMockPaper();
-            }
-            setAutoStartNextLevel(false);
+        if (!pendingNextMode) return;
+        const modeToLaunch = pendingNextMode;
+        setPendingNextMode(null);
+        if (modeToLaunch === 'quiz') {
+            startQuiz();
+        } else if (modeToLaunch === 'mock') {
+            startMockPaper();
         }
-    }, [quizLevel, mockLevel, autoStartNextLevel]);
+    }, [quizLevel, mockLevel, pendingNextMode]);
 
     if (mockPaperMode && quizQuestions.length > 0) {
         return (
@@ -265,9 +269,9 @@ export const Competition: React.FC = () => {
                 onClose={() => setMockPaperMode(false)}
                 onNextLevel={() => {
                     if (mockLevel < 4) {
-                        setMockPaperMode(false); // Close current mock paper
+                        setMockPaperMode(false);
                         setMockLevel(prev => (prev + 1) as 1 | 2 | 3 | 4);
-                        setAutoStartNextLevel(true);
+                        setPendingNextMode('mock');
                     }
                 }}
             />
@@ -285,9 +289,9 @@ export const Competition: React.FC = () => {
                     onComplete={(score) => addXP(score * 10)}
                     onNextLevel={() => {
                         if (quizLevel < 4) {
-                            setQuizMode(false); // Close current quiz
+                            setQuizMode(false);
                             setQuizLevel(prev => (prev + 1) as 1 | 2 | 3 | 4);
-                            setAutoStartNextLevel(true);
+                            setPendingNextMode('quiz');
                         }
                     }}
                 />
@@ -440,6 +444,16 @@ export const Competition: React.FC = () => {
                                 </div>
                             </div>
 
+                            {errorMessage && (
+                                <div className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-bold">
+                                    <div className="flex items-center gap-2">
+                                        <AlertCircle className="w-5 h-5 shrink-0" />
+                                        <span>{errorMessage}</span>
+                                    </div>
+                                    <button onClick={() => setErrorMessage(null)} className="text-xs underline">Dismiss</button>
+                                </div>
+                            )}
+
                             {/* Generation Progress Overlay */}
                             <AnimatePresence>
                                 {isGenerating && (
@@ -485,13 +499,13 @@ export const Competition: React.FC = () => {
                                                     onClick={() => setSelectedPaper(1)}
                                                     className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${selectedPaper === 1 ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
                                                 >
-                                                    Set 1 (2021)
+                                                    Set 1 (Q1–63)
                                                 </button>
                                                 <button
                                                     onClick={() => setSelectedPaper(2)}
                                                     className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${selectedPaper === 2 ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
                                                 >
-                                                    Set 2 (2022)
+                                                    Set 2 (Q64–125)
                                                 </button>
                                             </div>
                                         </div>

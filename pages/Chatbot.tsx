@@ -1,755 +1,1370 @@
-
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
-import { ChatMessage } from '../types';
-import { Send, Bot, Trash2, Loader2, Sparkles, MessageSquare, Mic, Video, Info, Copy, Share2, X, Image as ImageIcon, Search, MapPin, Volume2, FileUp, Paperclip, BookOpen, FileText, Library, Code, Globe, Headphones, ChevronDown, ExternalLink, Key } from 'lucide-react';
-import { streamGeminiResponse, getLangInstruction, generateVideo, generateImage, performGlobalSearch, searchPlaces, generateSpeech, GeminiModel } from '../services/geminiService';
+import { ChatMessage, Language } from '../types';
+import { 
+  Send, Bot, Trash2, Loader2, Sparkles, Copy, Check, 
+  Volume2, Paperclip, X, Search, ArrowUp, RefreshCw,
+  Download, Globe, ChevronDown, CheckCircle2, Terminal,
+  Mic, MicOff, Image as ImageIcon, History, Plus, MessageSquare, Clock,
+  Maximize2, ExternalLink, HelpCircle
+} from 'lucide-react';
+import { performGlobalSearch, generateSpeech } from '../services/geminiService';
+import { AVAILABLE_AI_MODELS, multiModelStreamChat, enterpriseTxt2Img, AIModelDefinition } from '../services/puterService';
+import { saveChatSessionToFirebase, getChatSessionsFromFirebase, StoredChatSession } from '../services/firestoreSync';
 import { useAppContext } from '../App';
+import {
+  scopedStorageKey,
+  safeGetStorageItem,
+  safeSetStorageItem,
+  safeRemoveStorageItem,
+  canonicalChatSessionId,
+} from '../utils/safeStorage';
 
-import { StudyBuddy } from './StudyBuddy';
-import { LiveTutor } from './LiveTutor';
-import { DocuMind } from './DocuMind';
-import { NotebookLM } from './NotebookLM';
-import { CodeLab } from './CodeLab';
-import { LinguaSphere } from './LinguaSphere';
-import { AudioStudio } from './AudioStudio';
+import { MathMarkdown } from '../components/MathMarkdown';
 
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { atomDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
+function isArrayGuard<T>(val: unknown): val is T[] {
+  return Array.isArray(val);
+}
 
 /**
- * Enhanced Markdown component with syntax highlighting
+ * Enhanced Markdown + KaTeX Math Component
  */
 const RichText: React.FC<{ text: string; isUser: boolean }> = ({ text, isUser }) => {
-    return (
-        <div className={`markdown-body prose prose-sm md:prose-lg max-w-none ${isUser ? 'text-white prose-invert' : 'text-slate-700 prose-slate'}`}>
-            <Markdown 
-                remarkPlugins={[remarkGfm]}
-                components={{
-                    code({ node, inline, className, children, ...props }: any) {
-                        const match = /language-(\w+)/.exec(className || '');
-                        return !inline && match ? (
-                            <SyntaxHighlighter
-                                style={atomDark}
-                                language={match[1]}
-                                PreTag="div"
-                                className="rounded-xl my-4"
-                                {...props}
-                            >
-                                {String(children).replace(/\n$/, '')}
-                            </SyntaxHighlighter>
-                        ) : (
-                            <code className={`${className} bg-slate-100 px-1.5 py-0.5 rounded text-indigo-600 font-bold`} {...props}>
-                                {children}
-                            </code>
-                        );
-                    }
-                }}
-            >
-                {text}
-            </Markdown>
-        </div>
-    );
+  if (isUser) {
+    return <p className="whitespace-pre-wrap text-white text-[15px] leading-relaxed font-normal">{text}</p>;
+  }
+
+  return <MathMarkdown content={text} />;
 };
 
 export const Chatbot: React.FC = () => {
-  const { t, language } = useAppContext();
+  const { user, language } = useAppContext();
   const location = useLocation();
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    const saved = localStorage.getItem('edusphere_chat_history');
-    return saved ? JSON.parse(saved) : [];
+  const uid = user?.id || 'anon';
+
+  const chatStorageKey = scopedStorageKey('edusphere_chat_v2', uid);
+  const currentSessionKey = scopedStorageKey('edusphere_current_session_id', uid);
+  const allSessionsKey = scopedStorageKey('edusphere_all_chat_sessions', uid);
+
+  const makeNewSessionId = useCallback(
+    () => canonicalChatSessionId(uid, `session_${Date.now()}`),
+    [uid]
+  );
+
+  // Current canonical session ID (scoped per user)
+  const [currentSessionId, setCurrentSessionId] = useState<string>(() => {
+    const saved = safeGetStorageItem<string>(currentSessionKey, '');
+    return saved ? canonicalChatSessionId(uid, saved) : canonicalChatSessionId(uid, `session_${Date.now()}`);
   });
+
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    safeGetStorageItem<ChatMessage[]>(chatStorageKey, [], isArrayGuard)
+  );
+
+  // Past Chat Sessions History (UID-scoped LocalStorage + synced to Firebase)
+  const [chatSessions, setChatSessions] = useState<StoredChatSession[]>(() =>
+    safeGetStorageItem<StoredChatSession[]>(allSessionsKey, [], isArrayGuard)
+  );
+
+  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
-  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
-  const [videoPrompt, setVideoPrompt] = useState('');
-  const [imagePrompt, setImagePrompt] = useState('');
-  const [showVideoModal, setShowVideoModal] = useState(false);
-  const [showImageModal, setShowImageModal] = useState(false);
+  const [selectedModelId, setSelectedModelId] = useState<string>('gemini-quick-lite');
+  const [showModelMenu, setShowModelMenu] = useState(false);
   const [searchMode, setSearchMode] = useState(false);
-  const [mapsMode, setMapsMode] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
   const [fileBase64, setFileBase64] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState(() => {
-    const state = location.state as { tab?: string };
-    return state?.tab || 'chat';
-  });
-  const [selectedModel, setSelectedModel] = useState<GeminiModel>('gemini-3-flash-preview');
-  const [showModelSelector, setShowModelSelector] = useState(false);
-  const [hasApiKey, setHasApiKey] = useState(false);
-  
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [chatNotice, setChatNotice] = useState<string | null>(null);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const lastSavedSignatureRef = useRef<string>('');
+
+  // Voice to Text State
+  const [isRecording, setIsRecording] = useState(false);
+  const recognitionRef = useRef<any>(null);
+
+  // Image Generation Modal State
+  const [showImageGenModal, setShowImageGenModal] = useState(false);
+  const [imagePrompt, setImagePrompt] = useState('');
+  const [imageStyle, setImageStyle] = useState<'diagram' | 'photorealistic' | '3d-render' | 'artistic'>('diagram');
+  const [imageAspectRatio, setImageAspectRatio] = useState<'1:1' | '16:9' | '4:3'>('1:1');
+  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [activeLightboxUrl, setActiveLightboxUrl] = useState<string | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const currentModel = AVAILABLE_AI_MODELS.find(m => m.id === selectedModelId) || AVAILABLE_AI_MODELS[0];
+
+  // Keep scroll smooth and persist lightweight local state during streaming
   useEffect(() => {
-    const checkKey = async () => {
-        if (window.aistudio) {
-            const hasKey = await window.aistudio.hasSelectedApiKey();
-            setHasApiKey(hasKey);
-        }
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, isLoading]);
+
+  // Reset & rehydrate scoped chat state whenever active user switches
+  useEffect(() => {
+    const savedSessionId = safeGetStorageItem<string>(currentSessionKey, '');
+    setCurrentSessionId(savedSessionId ? canonicalChatSessionId(uid, savedSessionId) : makeNewSessionId());
+    setMessages(safeGetStorageItem<ChatMessage[]>(chatStorageKey, [], isArrayGuard));
+    setChatSessions(safeGetStorageItem<StoredChatSession[]>(allSessionsKey, [], isArrayGuard));
+    lastSavedSignatureRef.current = '';
+    setConfirmClear(false);
+  }, [uid, chatStorageKey, currentSessionKey, allSessionsKey, makeNewSessionId]);
+
+  // Persist to UID-scoped localStorage & Firestore ONLY when streaming completes
+  useEffect(() => {
+    if (!user?.id) return;
+    const canonicalId = canonicalChatSessionId(uid, currentSessionId);
+    safeSetStorageItem(chatStorageKey, messages);
+    safeSetStorageItem(currentSessionKey, canonicalId);
+
+    if (isLoading || messages.length === 0) return;
+
+    const lastMsg = messages[messages.length - 1];
+    const signature = `${canonicalId}:${messages.length}:${lastMsg?.id || ''}:${lastMsg?.text?.length || 0}`;
+    if (signature === lastSavedSignatureRef.current) return;
+
+    const timer = setTimeout(() => {
+      const firstUserMsg = messages.find(m => m.role === 'user')?.text || 'Study Session';
+      const cleanTitle = firstUserMsg.slice(0, 36) + (firstUserMsg.length > 36 ? '...' : '');
+
+      const sessionObj: StoredChatSession = {
+        id: canonicalId,
+        title: cleanTitle,
+        updatedAt: Date.now(),
+        model: currentModel.name,
+        messages
+      };
+
+      setChatSessions(prev => {
+        const filtered = prev.filter(s => canonicalChatSessionId(uid, s.id) !== canonicalId);
+        const updated = [sessionObj, ...filtered];
+        safeSetStorageItem(allSessionsKey, updated.slice(0, 30));
+        return updated;
+      });
+
+      lastSavedSignatureRef.current = signature;
+      saveChatSessionToFirebase(sessionObj).catch(() => {});
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [messages, isLoading, currentSessionId, currentModel.name, uid, user?.id, chatStorageKey, currentSessionKey, allSessionsKey]);
+
+  // Load chat history from Firestore for active user (canonical IDs prevent duplicates)
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    getChatSessionsFromFirebase(20).then(sessions => {
+      if (cancelled || !sessions || sessions.length === 0) return;
+      setChatSessions(prev => {
+        const mergedMap = new Map<string, StoredChatSession>();
+        [...prev, ...sessions].forEach(s => {
+          const cid = canonicalChatSessionId(uid, s.id);
+          const existing = mergedMap.get(cid);
+          if (!existing || (s.updatedAt || 0) >= (existing.updatedAt || 0)) {
+            mergedMap.set(cid, { ...s, id: cid });
+          }
+        });
+        const merged = Array.from(mergedMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+        safeSetStorageItem(allSessionsKey, merged);
+        return merged;
+      });
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
     };
-    checkKey();
-  }, []);
+  }, [uid, user?.id, allSessionsKey]);
 
+  // Adjust textarea height dynamically
   useEffect(() => {
-    if (location.state && (location.state as any).tab) {
-        setActiveTab((location.state as any).tab);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
+    }
+  }, [input]);
+
+  // Handle incoming query from location state if any
+  useEffect(() => {
+    if (location.state && (location.state as any).initialQuery) {
+      const q = (location.state as any).initialQuery;
+      setInput(q);
+      window.history.replaceState({}, document.title);
     }
   }, [location.state]);
 
-  const tabs = [
-    { id: 'chat', label: 'Doubt Solver', icon: <Bot className="w-4 h-4 sm:w-5 sm:h-5" /> },
-    { id: 'study-buddy', label: 'Study Buddy', icon: <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" /> },
-    { id: 'live-tutor', label: 'Live Tutor', icon: <Mic className="w-4 h-4 sm:w-5 sm:h-5" /> },
-    { id: 'documind', label: 'DocuMind', icon: <FileText className="w-4 h-4 sm:w-5 sm:h-5" /> },
-    { id: 'notebook-lm', label: 'Notebook LM', icon: <Library className="w-4 h-4 sm:w-5 sm:h-5" /> },
-    { id: 'code-lab', label: 'Code Lab', icon: <Code className="w-4 h-4 sm:w-5 sm:h-5" /> },
-    { id: 'lingua-sphere', label: 'Lingua Sphere', icon: <Globe className="w-4 h-4 sm:w-5 sm:h-5" /> },
-    { id: 'audio-studio', label: 'Audio Studio', icon: <Headphones className="w-4 h-4 sm:w-5 sm:h-5" /> },
-  ];
+  // Speech Recognition (Voice to Text) Setup
+  const toggleVoiceRecording = () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
-  useEffect(() => {
-    localStorage.setItem('edusphere_chat_history', JSON.stringify(messages));
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    if (!SpeechRecognition) {
+      setChatNotice(language === 'hi' 
+        ? 'आपके ब्राउज़र में वॉइस रिकॉग्निशन समर्थित नहीं है। कृपया Chrome या Edge का उपयोग करें।' 
+        : 'Speech recognition is not supported in this browser. Please use Chrome or Edge.');
+      return;
+    }
 
-  const handleSend = async (e?: React.FormEvent, customInput?: string) => {
-    if (e) e.preventDefault();
-    const finalInput = customInput || input;
-    if (!finalInput.trim() && !fileBase64) return;
-    if (isLoading) return;
-
-    const userMsg: ChatMessage = { 
-        id: Date.now().toString() + Math.random().toString(36).substring(7), 
-        role: 'user', 
-        text: finalInput, 
-        timestamp: new Date(),
-        attachmentType: fileBase64 ? 'image' : undefined,
-        attachmentUrl: fileBase64 || undefined
-    };
-    setMessages(prev => [...prev, userMsg]);
-    if (!customInput) setInput('');
-    setFile(null);
-    setFileBase64(null);
-    setIsLoading(true);
+    if (isRecording) {
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+      }
+      setIsRecording(false);
+      return;
+    }
 
     try {
-        const aiMsgId = Date.now().toString() + Math.random().toString(36).substring(7);
-        setMessages(prev => [...prev, { id: aiMsgId, role: 'ai', text: '', timestamp: new Date(), model: selectedModel }]);
-        
-        let accumulatedText = '';
-        let accumulatedSources: { title: string; url: string }[] = [];
-        
-        if (searchMode) {
-            const res = await performGlobalSearch(finalInput, language);
-            accumulatedText = res.text;
-            accumulatedSources = res.citations.map(c => ({ title: c.title, url: c.uri }));
-            setMessages(prev => prev.map(m => m.id === aiMsgId ? { ...m, text: accumulatedText, sources: accumulatedSources } : m));
-        } else if (mapsMode) {
-            const res = await searchPlaces(finalInput, language);
-            accumulatedText = res.text;
-            accumulatedSources = res.places.map(p => ({ title: p.title, url: p.uri }));
-            setMessages(prev => prev.map(m => m.id === aiMsgId ? { ...m, text: accumulatedText, sources: accumulatedSources } : m));
-        } else {
-            // Construct Memory Context (Last 3 turns)
-            const recentHistory = messages.slice(-6).map(m => `${m.role === 'user' ? 'User' : 'AI'}: ${m.text}`).join('\n');
-            const contextPrompt = `
-            Previous Context:
-            ${recentHistory}
-            
-            Current User Request: ${finalInput}
-            ${fileBase64 ? '(User has uploaded an image for context)' : ''}
-            
-            ${getLangInstruction(language)}. 
-            Provide a structured, deep academic response. Use emojis.
-            CRITICAL: Keep simple answers extremely short and concise (one or two sentences) unless the user specifically asks for detail.
-            `;
+      const recognition = new SpeechRecognition();
+      recognition.lang = language === 'hi' ? 'hi-IN' : 'en-US';
+      recognition.continuous = false;
+      recognition.interimResults = false;
 
-            const iterator = streamGeminiResponse(contextPrompt, selectedModel, true); // Search enabled by default for Gemini-like feel
-            for await (const chunk of iterator) {
-                accumulatedText += chunk.text;
-                if (chunk.sources && chunk.sources.length > 0) {
-                    // Deduplicate sources
-                    const newSources = [...accumulatedSources];
-                    chunk.sources.forEach(s => {
-                        if (!newSources.some(ns => ns.url === s.url)) {
-                            newSources.push(s);
-                        }
-                    });
-                    accumulatedSources = newSources;
-                }
-                setMessages(prev => prev.map(m => m.id === aiMsgId ? { ...m, text: accumulatedText, sources: accumulatedSources } : m));
-            }
-        }
-    } catch (e: any) { 
-        console.error(e); 
-        if (e.message?.includes("entity was not found")) {
-            setHasApiKey(false);
-            alert("API Key session expired. Please select your API key again.");
-        }
-        setMessages(prev => [...prev, { id: Date.now().toString() + Math.random().toString(36).substring(7), role: 'ai', text: '❌ Error: The AI tutor is currently offline. Please try again later.', timestamp: new Date() }]);
-    } finally { 
-        setIsLoading(false); 
-    }
-  };
+      recognition.onstart = () => {
+        setIsRecording(true);
+      };
 
-  const handleOpenKeySelector = async () => {
-    if (window.aistudio) {
-        await window.aistudio.openSelectKey();
-        setHasApiKey(true);
-    }
-  };
-
-  const handleVoiceInput = () => {
-    if (!('webkitSpeechRecognition' in window)) {
-        alert("Speech recognition not supported in this browser.");
-        return;
-    }
-    
-    const recognition = new (window as any).webkitSpeechRecognition();
-    recognition.lang = language === 'hi' ? 'hi-IN' : 'en-US';
-    recognition.onstart = () => setIsListening(true);
-    recognition.onend = () => setIsListening(false);
-    recognition.onresult = (event: any) => {
+      recognition.onresult = (event: any) => {
         const transcript = event.results[0][0].transcript;
-        setInput(transcript);
-    };
-    recognition.start();
-  };
+        if (transcript) {
+          setInput(prev => (prev ? `${prev} ${transcript}` : transcript));
+        }
+        setIsRecording(false);
+      };
 
-  const handleTTS = async (text: string) => {
-    const audioData = await generateSpeech(text, 'Zephyr');
-    if (audioData) {
-        const audio = new Audio(`data:audio/mp3;base64,${audioData}`);
-        audio.play();
+      recognition.onerror = (event: any) => {
+        console.warn('Speech recognition error:', event.error);
+        setIsRecording(false);
+      };
+
+      recognition.onend = () => {
+        setIsRecording(false);
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch (err) {
+      console.warn('Speech recognition start failed:', err);
+      setIsRecording(false);
     }
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-        setFile(file);
-        const reader = new FileReader();
-        reader.onloadend = () => {
-            setFileBase64(reader.result as string);
-        };
-        reader.readAsDataURL(file);
+      if (file.size > 5 * 1024 * 1024) {
+        setChatNotice(language === 'hi' ? 'फ़ाइल का आकार 5MB से कम होना चाहिए।' : 'File size exceeds 5MB limit.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setFileBase64(reader.result as string);
+        setFileName(file.name);
+      };
+      reader.readAsDataURL(file);
     }
   };
 
-  const handleGenerateVideo = async () => {
-    if (!videoPrompt.trim() || isGeneratingVideo) return;
-    
-    setIsGeneratingVideo(true);
-    setShowVideoModal(false);
-    
-    const videoMsgId = Date.now().toString() + Math.random().toString(36).substring(7);
-    const placeholderMsg: ChatMessage = { 
-        id: videoMsgId, 
-        role: 'ai', 
-        text: `🎬 Visualizing: **${videoPrompt}**...`, 
-        timestamp: new Date(),
-        attachmentType: 'video' 
-    };
-    setMessages(prev => [...prev, placeholderMsg]);
-
-    try {
-        const videoUrl = await generateVideo(videoPrompt);
-        if (videoUrl) {
-            setMessages(prev => prev.map(m => m.id === videoMsgId ? { 
-                ...m, 
-                text: `✅ Video rendering complete for: **${videoPrompt}**`, 
-                attachmentUrl: videoUrl 
-            } : m));
-        } else {
-            throw new Error("Empty URL returned");
-        }
-    } catch (error) {
-        setMessages(prev => prev.map(m => m.id === videoMsgId ? { 
-            ...m, 
-            text: "⚠️ Failed to generate cinematic video. Please try a simpler prompt.", 
-            attachmentType: undefined 
-        } : m));
-    } finally {
-        setIsGeneratingVideo(false);
-        setVideoPrompt('');
-    }
+  const clearAttachment = () => {
+    setFileBase64(null);
+    setFileName(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleGenerateImage = async () => {
-    if (!imagePrompt.trim() || isGeneratingImage) return;
-    
+  // Start a fresh chat session
+  const handleNewChat = () => {
+    const newId = makeNewSessionId();
+    setCurrentSessionId(newId);
+    setMessages([]);
+    safeRemoveStorageItem(chatStorageKey);
+    safeSetStorageItem(currentSessionKey, newId);
+    setShowHistoryDrawer(false);
+  };
+
+  // Switch to a past chat session and read its history
+  const handleSelectPastSession = (session: StoredChatSession) => {
+    const cid = canonicalChatSessionId(uid, session.id);
+    setCurrentSessionId(cid);
+    setMessages(session.messages || []);
+    safeSetStorageItem(chatStorageKey, session.messages || []);
+    safeSetStorageItem(currentSessionKey, cid);
+    setShowHistoryDrawer(false);
+  };
+
+  // Visual Study Card Generator Handler
+  const handleGenerateImage = async (promptOverride?: string) => {
+    const promptToUse = (promptOverride || imagePrompt).trim();
+    if (!promptToUse) return;
     setIsGeneratingImage(true);
-    setShowImageModal(false);
-    
-    const imageMsgId = Date.now().toString() + Math.random().toString(36).substring(7);
-    const placeholderMsg: ChatMessage = { 
-        id: imageMsgId, 
-        role: 'ai', 
-        text: `🎨 Generating image for: **${imagePrompt}**...`, 
-        timestamp: new Date(),
-        attachmentType: 'image' 
+    try {
+      const imageUrl = await enterpriseTxt2Img(promptToUse, {
+        style: imageStyle,
+        aspectRatio: imageAspectRatio
+      });
+
+      if (imageUrl) {
+        const imgMsg: ChatMessage = {
+          id: `img-${Date.now()}`,
+          role: 'ai',
+          text: `**Visual Study Card (${imageStyle})** for: *"${promptToUse}"*\n\n*Aspect Ratio: ${imageAspectRatio} • Format: SVG Concept Card*`,
+          timestamp: new Date(),
+          attachmentUrl: imageUrl,
+          attachmentType: 'image',
+          model: 'EduSphere Visual Study Card Engine'
+        };
+        setMessages(prev => [...prev, imgMsg]);
+        setShowImageGenModal(false);
+        setImagePrompt('');
+      } else {
+        setChatNotice(language === 'hi' ? 'विज़ुअल स्टडी कार्ड बनाने में समस्या आई, कृपया पुनः प्रयास करें।' : 'Failed to create visual study card. Please try again.');
+      }
+    } catch (e) {
+      console.error('Study card gen error:', e);
+      setChatNotice(language === 'hi' ? 'विज़ुअल स्टडी कार्ड बनाने में समस्या आई।' : 'Could not generate visual study card.');
+    } finally {
+      setIsGeneratingImage(false);
+    }
+  };
+
+  // Send Message with Full Multi-Turn History Reading Awareness
+  const handleSend = async (overridePrompt?: string) => {
+    const textToSend = overridePrompt || input;
+    if ((!textToSend.trim() && !fileBase64) || isLoading) return;
+
+    const userMessageId = `msg-${Date.now()}`;
+    const userMsg: ChatMessage = {
+      id: userMessageId,
+      role: 'user',
+      text: textToSend.trim(),
+      timestamp: new Date(),
+      attachmentType: fileBase64 ? 'image' : undefined,
+      attachmentUrl: fileBase64 || undefined
     };
-    setMessages(prev => [...prev, placeholderMsg]);
+
+    // Check if user naturally asked for an image or diagram
+    const lower = textToSend.toLowerCase().trim();
+    const isImageRequest = 
+      lower.startsWith('generate image') ||
+      lower.startsWith('create image') ||
+      lower.startsWith('draw a ') ||
+      lower.startsWith('draw an ') ||
+      lower.startsWith('make an image') ||
+      lower.startsWith('show image of') ||
+      lower.startsWith('show diagram of') ||
+      lower.startsWith('generate diagram') ||
+      lower.includes('चित्र बनाओ') ||
+      lower.includes('आरेख बनाओ');
+
+    if (isImageRequest && !fileBase64) {
+      const subject = textToSend
+        .replace(/^(generate image of|create image of|draw a diagram of|draw an |draw a |make an image of|show image of|show diagram of|generate diagram of|चित्र बनाओ|आरेख बनाओ)/i, '')
+        .trim() || textToSend;
+
+      setMessages(prev => [...prev, userMsg]);
+      setInput('');
+      setIsLoading(true);
+
+      const aiMsgId = `ai-img-${Date.now()}`;
+      setMessages(prev => [
+        ...prev,
+        {
+          id: aiMsgId,
+          role: 'ai',
+          text: language === 'hi' 
+            ? `🎨 "${subject}" का शैक्षणिक आरेख एवं वैज्ञानिक विश्लेषण तैयार किया जा रहा है...` 
+            : `🎨 Synthesizing high-resolution educational visual & concept breakdown for: "${subject}"...`,
+          timestamp: new Date(),
+          model: 'Gemini Image / Diffusion Engine'
+        }
+      ]);
+
+      try {
+        const genImgUrl = await enterpriseTxt2Img(subject, { style: 'diagram', aspectRatio: '1:1' });
+        
+        // Also stream an educational scientific summary for the concept
+        const teachPrompt = `Provide a structured educational conceptual breakdown of: "${subject}". Include: 1. Core Scientific Definition 2. Key Components/Mechanism 3. Important Exam/Practical Takeaway. ${language === 'hi' ? 'Explain in clear Hindi.' : 'Explain in English.'}`;
+        
+        await multiModelStreamChat(
+          teachPrompt,
+          currentModel.id,
+          (accumulated: string) => {
+            setMessages(prev =>
+              prev.map(m => (m.id === aiMsgId ? {
+                ...m,
+                text: `🖼️ **Visual Concept:** *"${subject}"*\n\n${accumulated}`,
+                attachmentUrl: genImgUrl || undefined,
+                attachmentType: genImgUrl ? 'image' : undefined
+              } : m))
+            );
+          }
+        );
+      } catch (err) {
+        console.error('Image chat error:', err);
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
+
+    // Construct conversation history from last messages so the AI can read past chats
+    const pastContext = messages.map(m => ({
+      role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
+      content: m.text
+    }));
+
+    setMessages(prev => [...prev, userMsg]);
+    setInput('');
+    const attachedImage = fileBase64;
+    clearAttachment();
+    setIsLoading(true);
+
+    const aiMessageId = `ai-${Date.now()}`;
+    const modelToUse = currentModel;
+
+    // Create empty placeholder for streaming response
+    setMessages(prev => [
+      ...prev,
+      {
+        id: aiMessageId,
+        role: 'ai',
+        text: '',
+        timestamp: new Date(),
+        model: modelToUse.name
+      }
+    ]);
 
     try {
-        const imageUrl = await generateImage(imagePrompt);
-        if (imageUrl) {
-            setMessages(prev => prev.map(m => m.id === imageMsgId ? { 
-                ...m, 
-                text: `✅ Image created for: **${imagePrompt}**`, 
-                attachmentUrl: imageUrl 
-            } : m));
-        } else {
-            throw new Error("Failed to generate image");
-        }
-    } catch (error) {
-        setMessages(prev => prev.map(m => m.id === imageMsgId ? { 
-            ...m, 
-            text: "⚠️ Failed to generate image. Try another description.", 
-            attachmentType: undefined 
-        } : m));
+      if (searchMode) {
+        // Grounded Web Search Flow
+        const searchRes = await performGlobalSearch(textToSend, language);
+        const text = searchRes.text || 'No detailed search results found.';
+        const sources = (searchRes.citations || []).map(c => ({ title: c.title, url: c.uri }));
+        setMessages(prev =>
+          prev.map(m => (m.id === aiMessageId ? { ...m, text, sources, model: `${modelToUse.name} + Web Search` } : m))
+        );
+      } else {
+        // Multi-Model Execution passing past conversation history so it reads last chats
+        const langDirective = language === 'hi'
+          ? '\n(उत्तर पूरी तरह से प्रामाणिक, उच्च स्तरीय हिंदी (Devanagari) में दें। वैज्ञानिक शब्दावली का हिंदी व अंग्रेजी रूप साथ रखें।)'
+          : '';
+
+        const fullPrompt = `${textToSend}${langDirective}`;
+
+        await multiModelStreamChat(
+          fullPrompt,
+          modelToUse.id,
+          (accumulatedChunk: string) => {
+            setMessages(prev =>
+              prev.map(m => (m.id === aiMessageId ? { ...m, text: accumulatedChunk } : m))
+            );
+          },
+          attachedImage,
+          pastContext
+        );
+      }
+    } catch (err: any) {
+      console.error('Chat error:', err);
+      setMessages(prev =>
+        prev.map(m =>
+          m.id === aiMessageId
+            ? { ...m, text: '⚠️ An error occurred while generating the answer. Please try switching models or re-sending.' }
+            : m
+        )
+      );
     } finally {
-        setIsGeneratingImage(false);
-        setImagePrompt('');
+      setIsLoading(false);
     }
   };
 
-  const clearHistory = () => {
-    if (confirm("Clear all chat history?")) {
-        setMessages([]);
-        localStorage.removeItem('edusphere_chat_history');
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
     }
   };
+
+  const handleCopyMessage = (id: string, text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handleTTS = async (id: string, text: string) => {
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current = null;
+    }
+    if (speakingId === id) {
+      window.speechSynthesis?.cancel();
+      setSpeakingId(null);
+      return;
+    }
+
+    setSpeakingId(id);
+    try {
+      const cleanText = text.replace(/```[\s\S]*?```/g, '').replace(/[#*_`]/g, '').trim().slice(0, 800);
+      const audioUrl = await generateSpeech(cleanText, language);
+      if (audioUrl) {
+        const audio = new Audio(audioUrl);
+        activeAudioRef.current = audio;
+        audio.onended = () => {
+          activeAudioRef.current = null;
+          setSpeakingId(null);
+        };
+        audio.onerror = () => {
+          activeAudioRef.current = null;
+          fallbackBrowserTTS(cleanText);
+        };
+        await audio.play();
+      } else {
+        fallbackBrowserTTS(cleanText);
+      }
+    } catch {
+      fallbackBrowserTTS(text.slice(0, 500));
+    }
+  };
+
+  const fallbackBrowserTTS = (text: string) => {
+    if (!('speechSynthesis' in window)) {
+      setSpeakingId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = language === 'hi' ? 'hi-IN' : 'en-US';
+    utterance.onend = () => setSpeakingId(null);
+    utterance.onerror = () => setSpeakingId(null);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const handleRegenerate = async (index: number) => {
+    const prevUserMsg = messages.slice(0, index).reverse().find(m => m.role === 'user');
+    if (prevUserMsg) {
+      await handleSend(prevUserMsg.text);
+    }
+  };
+
+  const handleClearHistory = () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      setChatNotice(
+        language === 'hi'
+          ? 'इतिहास साफ़ करने के लिए क्लियर बटन एक बार फिर दबाएं।'
+          : 'Click Clear again to confirm clearing this chat session.'
+      );
+      return;
+    }
+    setMessages([]);
+    safeRemoveStorageItem(chatStorageKey);
+    setConfirmClear(false);
+    setChatNotice(null);
+  };
+
+  const handleExportChat = () => {
+    if (messages.length === 0) return;
+    const content = messages
+      .map(m => `### ${m.role === 'user' ? 'User' : m.model || 'AI'}\n${m.text}\n`)
+      .join('\n---\n\n');
+    const blob = new Blob([content], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `edusphere-chat-${Date.now()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const starterSuggestions = language === 'hi' ? [
+    { label: 'क्वांटम भौतिकी', text: 'क्वांटम सुपरपोजिशन को वास्तविक दुनिया के उदाहरणों और सूत्रों के साथ समझाइए।' },
+    { label: 'भारतीय संविधान', text: 'भारतीय संविधान में मूल संरचना सिद्धांत (Basic Structure Doctrine) और केशवानंद भारती केस का विश्लेषण करें।' },
+    { label: 'गणितीय व्युत्पत्ति', text: 'द्विघात सूत्र (Quadratic Formula) को मूल सिद्धांत से चरण-दर-चरण सिद्ध कीजिए।' },
+    { label: 'एल्गोरिदम व कोडिंग', text: 'पायथन में O(1) टाइम कॉम्प्लेक्सिटी के साथ LRU Cache का संपूर्ण कोड और व्याख्या लिखें।' }
+  ] : [
+    { label: 'Quantum Physics', text: 'Explain Quantum Superposition with intuitive analogies and core mathematical principles.' },
+    { label: 'Constitutional Law', text: 'Analyze the Basic Structure Doctrine in Indian Constitutional Law and its landmark precedents.' },
+    { label: 'Mathematical Derivation', text: 'Derive the Quadratic Formula from first principles step-by-step with proofs.' },
+    { label: 'Data Structures & Code', text: 'Implement an optimal LRU Cache in Python with O(1) time complexity and tests.' }
+  ];
 
   return (
-    <div className="flex h-full bg-slate-50 overflow-hidden animate-in zoom-in-95 duration-700 relative">
-      {/* Sidebar for Desktop */}
-      <div className="hidden md:flex flex-col w-64 border-r border-slate-200 bg-white shadow-sm z-20">
-        <div className="p-6 border-b border-slate-100">
-            <h2 className="font-black text-slate-900 tracking-tight text-xl flex items-center gap-2">
-                <Bot className="w-6 h-6 text-indigo-600" />
-                AI Scholar
-            </h2>
-            <p className="text-[10px] text-slate-400 font-black tracking-widest uppercase mt-1">Multi-Modal Suite</p>
-        </div>
-        <div className="flex-1 overflow-y-auto p-4 space-y-2">
-            {tabs.map(tab => (
-                <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-sm transition-all ${activeTab === tab.id ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}
-                >
-                    {tab.icon}
-                    {tab.label}
-                </button>
-            ))}
-        </div>
-      </div>
-
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col h-full relative overflow-hidden">
-        {activeTab === 'chat' ? (
-            <div className="flex flex-col h-full bg-white relative">
-              {/* Background Decoration */}
-              <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-indigo-500/5 blur-[150px] pointer-events-none" />
-              <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-purple-500/5 blur-[150px] pointer-events-none" />
-
-      {/* Header */}
-      <div className="bg-white/80 backdrop-blur-2xl px-4 sm:px-10 py-4 sm:py-6 flex justify-between items-center border-b border-slate-100 z-30">
-        <div className="flex items-center gap-3 sm:gap-6">
-          <div className="relative">
-            <div className="w-10 h-10 sm:w-14 h-14 rounded-xl sm:rounded-[1.5rem] bg-gradient-to-br from-indigo-600 to-violet-700 flex items-center justify-center text-white shadow-2xl shadow-indigo-300">
-                <Bot className="w-5 h-5 sm:w-7 sm:h-7" />
-            </div>
-            <div className="absolute -bottom-1 -right-1 w-3 h-3 sm:w-4 sm:h-4 bg-emerald-500 border-2 sm:border-4 border-white rounded-full" />
-          </div>
-          <div className="relative">
-            <button 
-                onClick={() => setShowModelSelector(!showModelSelector)}
-                className="flex items-center gap-2 hover:bg-slate-50 p-1 rounded-lg transition-colors group"
+    <div className="flex flex-col h-[calc(100vh-4rem)] bg-slate-50 relative overflow-hidden font-sans">
+      {/* Top Professional Header */}
+      <header className="flex-none bg-white border-b border-slate-200/80 px-3 sm:px-8 py-3 z-20 shadow-xs">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
+          
+          {/* Left: Model Selector & Chat History Trigger */}
+          <div className="flex items-center gap-2">
+            {/* History Toggle Button */}
+            <button
+              onClick={() => setShowHistoryDrawer(!showHistoryDrawer)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 hover:text-slate-900 text-xs font-bold transition-all shadow-2xs"
+              title="Chat History & Sessions"
             >
-                <h2 className="font-black text-slate-900 tracking-tight text-sm sm:text-xl">AI Scholar Assistant 🤖</h2>
-                <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${showModelSelector ? 'rotate-180' : ''}`} />
+              <History className="w-4 h-4 text-indigo-600" />
+              <span className="hidden sm:inline">{language === 'hi' ? 'इतिहास' : 'History'}</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                {chatSessions.length}
+              </span>
             </button>
-            
-            {showModelSelector && (
-                <div className="absolute top-full left-0 mt-2 w-64 bg-white rounded-2xl shadow-2xl border border-slate-100 p-2 z-50 animate-in fade-in slide-in-from-top-2">
-                    {[
-                        { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash', desc: 'Fast & efficient' },
-                        { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro', desc: 'Complex reasoning', premium: true },
-                        { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', desc: 'Balanced performance' },
-                    ].map(m => (
-                        <button
-                            key={m.id}
-                            onClick={() => { setSelectedModel(m.id as GeminiModel); setShowModelSelector(false); }}
-                            className={`w-full text-left p-3 rounded-xl transition-all ${selectedModel === m.id ? 'bg-indigo-50 text-indigo-600' : 'hover:bg-slate-50 text-slate-600'}`}
-                        >
-                            <div className="flex items-center justify-between">
-                                <p className="font-black text-sm">{m.label}</p>
-                                {m.premium && <Sparkles className="w-3 h-3 text-amber-500" />}
-                            </div>
-                            <p className="text-[10px] font-medium opacity-60">{m.desc}</p>
-                        </button>
-                    ))}
-                    <div className="mt-2 pt-2 border-t border-slate-50">
-                        <button 
-                            onClick={handleOpenKeySelector}
-                            className="w-full flex items-center gap-2 p-3 rounded-xl hover:bg-slate-50 text-slate-400 transition-all"
-                        >
-                            <Key className={`w-4 h-4 ${hasApiKey ? 'text-emerald-500' : ''}`} />
-                            <span className="text-[10px] font-black uppercase tracking-widest">{hasApiKey ? 'API Key Active' : 'Select API Key'}</span>
-                        </button>
+
+            {/* New Chat Button */}
+            <button
+              onClick={handleNewChat}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-indigo-600 text-xs font-semibold transition-all shadow-2xs"
+              title="Start New Chat"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{language === 'hi' ? 'नई चैट' : 'New Chat'}</span>
+            </button>
+
+            {/* Model Selector Dropdown Button */}
+            <div className="relative">
+              <button
+                onClick={() => setShowModelMenu(!showModelMenu)}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-indigo-100 bg-indigo-50/40 hover:bg-indigo-50 hover:border-indigo-300 transition-all text-left shadow-2xs"
+                title="Select AI Model"
+              >
+                <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-indigo-600 to-violet-600 flex items-center justify-center text-white text-xs font-black shadow-2xs">
+                  {currentModel.provider[0]}
+                </div>
+                <div className="flex flex-col">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-extrabold text-xs sm:text-sm text-slate-900 truncate max-w-[130px] sm:max-w-none">
+                      {currentModel.name}
+                    </span>
+                    <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-white text-indigo-700 border border-indigo-200 shadow-2xs hidden sm:inline">
+                      {currentModel.provider}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-slate-500 font-medium hidden md:inline">{currentModel.badge}</span>
+                </div>
+                <ChevronDown className={`w-3.5 h-3.5 text-slate-400 ml-0.5 transition-transform ${showModelMenu ? 'rotate-180' : ''}`} />
+              </button>
+
+              {/* Model Selection Dropdown */}
+              {showModelMenu && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40 bg-slate-900/10 backdrop-blur-xs"
+                    onClick={() => setShowModelMenu(false)}
+                  />
+                  <div className="absolute top-full left-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-2xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="px-3 py-2 border-b border-slate-100 mb-2">
+                      <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                        {language === 'hi' ? 'Gemini अध्ययन मोड चुनें' : 'Select Gemini Study Mode'}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {language === 'hi' 
+                          ? 'सभी मोड्स Google Gemini पर चलते हैं और आपके चैट संदर्भ को सुरक्षित रखते हैं।' 
+                          : 'Specialized Google Gemini teaching modes that retain full conversation context.'}
+                      </p>
                     </div>
-                </div>
-            )}
-            
-            <div className="flex items-center gap-2 sm:gap-3">
-                <span className="text-[8px] sm:text-[10px] text-slate-400 font-black tracking-widest uppercase">{selectedModel.split('-')[1]}</span>
-                <span className="w-1 h-1 bg-slate-200 rounded-full" />
-                <span className="text-[8px] sm:text-[10px] text-indigo-500 font-bold uppercase">{isLoading ? 'Synthesizing...' : 'Ready'}</span>
-            </div>
-          </div>
-        </div>
-        <div className="flex gap-1 sm:gap-2">
-            <button 
-                onClick={() => setSearchMode(!searchMode)} 
-                className={`p-2 sm:p-3 rounded-xl sm:rounded-2xl transition-all shadow-sm flex items-center gap-2 font-black text-[10px] uppercase tracking-widest ${searchMode ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'}`}
-                title="Google Search Mode"
-            >
-                <Search className="w-4 h-4 sm:w-5 sm:h-5" />
-                <span className="hidden lg:inline">Search</span>
-            </button>
-            <button 
-                onClick={() => setMapsMode(!mapsMode)} 
-                className={`p-2 sm:p-3 rounded-xl sm:rounded-2xl transition-all shadow-sm flex items-center gap-2 font-black text-[10px] uppercase tracking-widest ${mapsMode ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'}`}
-                title="Google Maps Mode"
-            >
-                <MapPin className="w-4 h-4 sm:w-5 sm:h-5" />
-                <span className="hidden lg:inline">Maps</span>
-            </button>
-            <div className="w-px h-8 sm:h-10 bg-slate-100 mx-1 sm:mx-2" />
-            <button onClick={() => setShowImageModal(true)} className="p-2 sm:p-3 bg-white border border-slate-100 text-slate-400 hover:text-emerald-600 rounded-xl sm:rounded-2xl transition-all shadow-sm" title="Generate AI Image">
-                <ImageIcon className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
-            <button onClick={() => setShowVideoModal(true)} className="p-2 sm:p-3 bg-white border border-slate-100 text-slate-400 hover:text-indigo-600 rounded-xl sm:rounded-2xl transition-all shadow-sm" title="Generate AI Video">
-                <Video className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
-            <button onClick={clearHistory} className="p-2 sm:p-3 bg-white border border-slate-100 text-slate-300 hover:text-rose-500 rounded-xl sm:rounded-2xl transition-all shadow-sm" title="Clear History">
-                <Trash2 className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
-        </div>
-      </div>
 
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-10 py-6 sm:py-8 space-y-8 sm:space-y-10 custom-scrollbar scroll-smooth">
-        {messages.length === 0 && (
-            <div className="h-full flex flex-col items-center justify-center text-center p-12 space-y-8">
-                <div className="w-24 h-24 bg-gradient-to-tr from-indigo-50 to-white rounded-[2rem] flex items-center justify-center mb-4 shadow-inner">
-                    <Sparkles className="w-12 h-12 text-indigo-600" />
-                </div>
-                <div className="space-y-3">
-                    <h3 className="text-4xl font-black text-slate-900 tracking-tighter">Your Academic Universe 🌌</h3>
-                    <p className="text-slate-500 max-w-lg mx-auto font-medium text-lg leading-relaxed">I can search the web, find places, generate videos, and analyze your documents.</p>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl w-full">
-                    {[
-                        { icon: "🔍", text: "Latest NASA missions", mode: 'search' },
-                        { icon: "📍", text: "Historical sites in Delhi", mode: 'maps' },
-                        { icon: "⚛️", text: "Explain Quantum Physics", mode: 'chat' },
-                        { icon: "🎨", text: "Draw a cell diagram", mode: 'image' }
-                    ].map(item => (
-                        <button 
-                            key={item.text} 
+                    <div className="max-h-[360px] overflow-y-auto space-y-1 pr-1">
+                      {AVAILABLE_AI_MODELS.map(model => {
+                        const isSelected = model.id === currentModel.id;
+                        return (
+                          <button
+                            key={model.id}
                             onClick={() => {
-                                if (item.mode === 'search') setSearchMode(true);
-                                if (item.mode === 'maps') setMapsMode(true);
-                                handleSend(undefined, item.text);
-                            }} 
-                            className="p-5 bg-white border border-slate-200 rounded-[1.5rem] text-base font-bold text-slate-700 hover:border-indigo-500 hover:text-indigo-600 transition-all shadow-sm flex items-center gap-4 text-left group"
-                        >
-                            <span className="text-2xl group-hover:scale-110 transition-transform">{item.icon}</span>
-                            <span>{item.text}</span>
-                        </button>
-                    ))}
-                </div>
-            </div>
-        )}
-
-        {messages.map((msg, idx) => (
-          <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-6 duration-700`}>
-            <div className="flex flex-col gap-3 max-w-[90%] sm:max-w-[85%]">
-                <div className={`
-                    p-4 sm:p-6 rounded-2xl sm:rounded-[2.5rem] shadow-sm relative group transition-all
-                    ${msg.role === 'user' 
-                        ? 'bg-slate-900 text-white rounded-tr-none' 
-                        : 'bg-white text-slate-800 border border-slate-100 rounded-tl-none'}
-                `}>
-                    <RichText text={msg.text} isUser={msg.role === 'user'} />
-                    
-                    {msg.sources && msg.sources.length > 0 && (
-                        <div className="mt-6 pt-6 border-t border-slate-100">
-                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 flex items-center gap-2">
-                                <Search className="w-3 h-3" /> Sources
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                                {msg.sources.map((source, sIdx) => (
-                                    <a 
-                                        key={sIdx}
-                                        href={source.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 hover:bg-indigo-50 border border-slate-100 hover:border-indigo-200 rounded-full text-[10px] font-bold text-slate-600 hover:text-indigo-600 transition-all"
-                                    >
-                                        <Globe className="w-3 h-3" />
-                                        <span className="truncate max-w-[120px]">{source.title}</span>
-                                        <ExternalLink className="w-2 h-2" />
-                                    </a>
-                                ))}
+                              setSelectedModelId(model.id);
+                              setShowModelMenu(false);
+                            }}
+                            className={`w-full text-left p-2 rounded-xl transition-all flex items-start gap-2.5 border ${
+                              isSelected
+                                ? 'bg-indigo-50/70 border-indigo-300 text-indigo-950'
+                                : 'border-transparent hover:bg-slate-50 hover:border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            <div className={`mt-0.5 w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
+                              isSelected ? 'bg-indigo-600 text-white shadow-2xs' : 'bg-slate-100 text-slate-700'
+                            }`}>
+                              {model.provider[0]}
                             </div>
-                        </div>
-                    )}
-                    
-                    {msg.attachmentType && (
-                        <div className="mt-6 overflow-hidden rounded-[1.5rem] bg-slate-900 border border-slate-800 min-h-[200px] flex items-center justify-center shadow-2xl">
-                            {msg.attachmentUrl ? (
-                                msg.attachmentType === 'video' ? (
-                                    <video controls className="w-full aspect-video">
-                                        <source src={msg.attachmentUrl} type="video/mp4" />
-                                    </video>
-                                ) : (
-                                    <img src={msg.attachmentUrl} alt="AI Content" className="w-full h-full object-contain" />
-                                )
-                            ) : (
-                                <div className="flex flex-col items-center gap-4 p-10 text-center">
-                                    <Loader2 className="w-12 h-12 text-indigo-400 animate-spin" />
-                                    <p className="text-[10px] font-black text-white uppercase tracking-widest">Generating Content...</p>
-                                </div>
-                            )}
-                        </div>
-                    )}
-
-                    {/* Bubble Actions */}
-                    <div className={`
-                        absolute -bottom-10 opacity-0 group-hover:opacity-100 transition-opacity flex gap-2
-                        ${msg.role === 'user' ? 'right-4' : 'left-4'}
-                    `}>
-                        <button onClick={() => handleTTS(msg.text)} className="p-2 bg-white border border-slate-100 rounded-xl text-slate-400 hover:text-indigo-600 shadow-md transition-all hover:scale-110">
-                            <Volume2 className="w-4 h-4" />
-                        </button>
-                        <button onClick={() => navigator.clipboard.writeText(msg.text)} className="p-2 bg-white border border-slate-100 rounded-xl text-slate-400 hover:text-indigo-600 shadow-md transition-all hover:scale-110">
-                            <Copy className="w-4 h-4" />
-                        </button>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold text-slate-900 truncate">{model.name}</span>
+                                <span className="text-[10px] font-semibold text-slate-500">{model.badge}</span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
+                                {language === 'hi' ? model.descHi : model.descEn}
+                              </p>
+                            </div>
+                            {isSelected && <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0 mt-1" />}
+                          </button>
+                        );
+                      })}
                     </div>
-                </div>
-                <span className={`text-[10px] font-black uppercase tracking-widest text-slate-300 ${msg.role === 'user' ? 'text-right mr-4' : 'text-left ml-4'}`}>
-                    {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {msg.role === 'user' ? 'You' : 'AI Scholar'}
-                </span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
-        ))}
-        
-        {isLoading && (
-            <div className="flex justify-start animate-in fade-in slide-in-from-left-6 duration-500">
-                <div className="bg-white border border-slate-100 p-6 rounded-[2.5rem] rounded-tl-none flex flex-col gap-4 shadow-sm min-w-[200px]">
-                    <div className="flex items-center gap-3">
-                        <div className="relative">
-                            <div className="w-8 h-8 bg-indigo-50 rounded-full flex items-center justify-center">
-                                <Bot className="w-4 h-4 text-indigo-600 animate-pulse" />
-                            </div>
-                            <div className="absolute -bottom-1 -right-1 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full" />
-                        </div>
-                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Scholar is thinking...</span>
-                    </div>
-                    <div className="flex gap-1.5">
-                        <div className="w-2 h-2 bg-indigo-600 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                        <div className="w-2 h-2 bg-indigo-600 rounded-full animate-bounce" style={{ animationDelay: '200ms' }} />
-                        <div className="w-2 h-2 bg-indigo-600 rounded-full animate-bounce" style={{ animationDelay: '400ms' }} />
-                    </div>
-                </div>
-            </div>
-        )}
-        <div ref={messagesEndRef} />
-      </div>
 
-      {/* Input Area */}
-      <div className="px-4 sm:px-10 pb-4 sm:pb-8 pt-4 bg-white/60 backdrop-blur-3xl border-t border-slate-100 relative">
-         {file && (
-            <div className="absolute -top-16 sm:-top-20 left-4 sm:left-10 bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-100 shadow-xl flex items-center gap-2 sm:gap-3 animate-in slide-in-from-bottom-4">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-indigo-50 rounded-lg sm:rounded-xl flex items-center justify-center text-indigo-600">
-                    <Paperclip className="w-5 h-5 sm:w-6 sm:h-6" />
-                </div>
-                <div className="pr-2 sm:pr-4">
-                    <p className="text-[10px] sm:text-xs font-black text-slate-900 truncate max-w-[100px] sm:max-w-[150px]">{file.name}</p>
-                    <button onClick={() => { setFile(null); setFileBase64(null); }} className="text-[8px] sm:text-[10px] font-bold text-rose-500 uppercase tracking-widest">Remove</button>
-                </div>
-            </div>
-         )}
-
-         <form onSubmit={handleSend} className="flex gap-2 sm:gap-4 items-end bg-white p-1.5 sm:p-2 pl-4 sm:pl-6 rounded-2xl sm:rounded-[2.5rem] shadow-2xl border border-slate-100 group focus-within:ring-8 focus-within:ring-indigo-50 transition-all">
-            <button 
-                type="button" 
-                onClick={() => fileInputRef.current?.click()}
-                className="p-2 sm:p-3 text-slate-400 hover:text-indigo-600 transition-colors rounded-full hover:bg-slate-50 mb-1"
+          {/* Right Controls: Image Gen, Web Search, Export, Clear */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Image Generation Button */}
+            <button
+              onClick={() => setShowImageGenModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-purple-200 bg-purple-50/50 hover:bg-purple-100/70 text-purple-700 text-xs font-bold transition-all shadow-2xs"
+              title="Generate Educational Image"
             >
-                <FileUp className="w-5 h-5 sm:w-6 sm:h-6" />
+              <ImageIcon className="w-3.5 h-3.5 text-purple-600" />
+              <span className="hidden sm:inline">{language === 'hi' ? 'चित्र बनाएं' : 'Generate Image'}</span>
             </button>
-            <input type="file" ref={fileInputRef} onChange={handleFileSelect} className="hidden" accept="image/*" />
-            
-            <div className="flex-1 py-2 sm:py-3">
-                <textarea 
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
-                    placeholder={searchMode ? "Search..." : mapsMode ? "Find..." : "Ask your doubt..."}
-                    className="w-full bg-transparent focus:outline-none text-slate-700 placeholder-slate-400 font-medium resize-none max-h-32 text-sm sm:text-lg leading-relaxed"
-                    rows={1}
-                />
-            </div>
-            <div className="flex items-center gap-1 sm:gap-2 pb-1 pr-1">
-                <button 
-                    type="button" 
-                    onClick={handleVoiceInput}
-                    className={`p-2 sm:p-3 transition-colors rounded-full ${isListening ? 'bg-rose-100 text-rose-600 animate-pulse' : 'text-slate-400 hover:text-indigo-600 hover:bg-slate-50'}`}
-                >
-                    <Mic className="w-5 h-5 sm:w-6 sm:h-6" />
-                </button>
-                <button 
-                    type="submit" 
-                    disabled={(!input.trim() && !fileBase64) || isLoading} 
-                    className={`
-                        p-3 sm:p-4 rounded-xl sm:rounded-2xl text-white shadow-2xl transition-all active:scale-90 disabled:opacity-50
-                        ${(input.trim() || fileBase64) ? 'bg-indigo-600 shadow-indigo-300' : 'bg-slate-200'}
-                    `}
-                >
-                    <Send className="w-5 h-5 sm:w-7 sm:h-7" />
-                </button>
-            </div>
-         </form>
-         <div className="mt-3 sm:mt-4 flex items-center justify-center gap-3 sm:gap-6 text-[7px] sm:text-[9px] font-black text-slate-300 tracking-[0.2em] uppercase">
-            <span className={`flex items-center gap-1 sm:gap-1.5 ${searchMode ? 'text-indigo-500' : ''}`}><Search className="w-2.5 h-2.5 sm:w-3 sm:h-3" /> Web</span>
-            <span className="w-1 h-1 bg-slate-100 rounded-full" />
-            <span className={`flex items-center gap-1 sm:gap-1.5 ${mapsMode ? 'text-emerald-500' : ''}`}><MapPin className="w-2.5 h-2.5 sm:w-3 sm:h-3" /> Spatial</span>
-            <span className="w-1 h-1 bg-slate-100 rounded-full" />
-            <span className="flex items-center gap-1 sm:gap-1.5"><ImageIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3" /> Vision</span>
-         </div>
-      </div>
 
-      {/* Video Generation Modal */}
-      {showVideoModal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-xl animate-in fade-in duration-300">
-            <div className="bg-white rounded-[2rem] sm:rounded-[4rem] w-full max-w-2xl p-6 sm:p-12 shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] relative border border-white max-h-[90vh] overflow-y-auto no-scrollbar">
-                <button onClick={() => setShowVideoModal(false)} className="absolute top-6 sm:top-10 right-6 sm:right-10 p-2 sm:p-4 hover:bg-slate-100 rounded-full transition-colors text-slate-300">
-                    <X className="w-6 h-6 sm:w-8 sm:h-8" />
-                </button>
-                
-                <div className="mb-6 sm:mb-10 space-y-2 sm:space-y-4">
-                    <div className="bg-indigo-100 w-16 h-16 sm:w-20 sm:h-20 rounded-2xl sm:rounded-[2rem] flex items-center justify-center mb-4 sm:mb-6">
-                        <Video className="w-8 h-8 sm:w-10 sm:h-10 text-indigo-600" />
-                    </div>
-                    <h3 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">Cinematic Visualization 🎥</h3>
-                    <p className="text-slate-500 text-sm sm:text-lg font-medium leading-relaxed">Describe a complex concept, and our AI will render a high-fidelity educational video for you.</p>
-                </div>
+            {/* Live Search Toggle */}
+            <button
+              onClick={() => setSearchMode(!searchMode)}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all border ${
+                searchMode
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+              title={searchMode ? 'Web Search Enabled' : 'Enable Live Web Search'}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{searchMode ? 'Live Web ON' : 'Web'}</span>
+            </button>
 
-                <div className="space-y-6 sm:space-y-8">
-                    <div className="bg-amber-50 p-4 sm:p-6 rounded-2xl sm:rounded-[2rem] border border-amber-100 text-[10px] sm:text-xs text-amber-800 font-black uppercase tracking-widest flex gap-3 sm:gap-4">
-                        <Info className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
-                        <span>Requires a selected API Key from a paid project.</span>
-                    </div>
+            {/* Export Chat */}
+            {messages.length > 0 && (
+              <button
+                onClick={handleExportChat}
+                className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
+                title="Export Markdown"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            )}
 
-                    <div className="relative">
-                        <textarea 
-                            value={videoPrompt}
-                            onChange={(e) => setVideoPrompt(e.target.value)}
-                            placeholder="e.g. A 3D simulation of a black hole..."
-                            className="w-full p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-slate-100 bg-slate-50 focus:bg-white focus:ring-8 focus:ring-indigo-50 outline-none h-32 sm:h-48 resize-none text-sm sm:text-lg leading-relaxed transition-all"
-                        />
-                    </div>
+            {/* Clear History */}
+            {messages.length > 0 && (
+              <button
+                onClick={handleClearHistory}
+                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                title="Clear current messages"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
 
-                    <button 
-                        onClick={handleGenerateVideo}
-                        disabled={!videoPrompt.trim() || isGeneratingVideo}
-                        className="w-full bg-slate-900 text-white py-4 sm:py-6 rounded-2xl sm:rounded-[2.5rem] font-black text-lg sm:text-xl flex items-center justify-center gap-3 sm:gap-4 hover:bg-slate-800 transition-all shadow-2xl disabled:opacity-50 active:scale-95"
-                    >
-                        {isGeneratingVideo ? <Loader2 className="w-6 h-6 sm:w-8 sm:h-8 animate-spin text-indigo-400" /> : <Sparkles className="w-6 h-6 sm:w-8 sm:h-8 text-indigo-400" />}
-                        Generate Visualization
-                    </button>
-                </div>
-            </div>
+      {chatNotice && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs font-bold text-amber-800 flex items-center justify-between">
+          <span>{chatNotice}</span>
+          <button onClick={() => setChatNotice(null)} className="underline ml-3">Dismiss</button>
         </div>
       )}
+
+      {/* Main Chat Layout with Slide-over History Drawer */}
+      <div className="flex-1 flex overflow-hidden relative">
+        
+        {/* Chat History Slide-over Drawer */}
+        {showHistoryDrawer && (
+          <div className="absolute inset-0 z-30 flex">
+            <div 
+              className="fixed inset-0 bg-slate-900/30 backdrop-blur-2xs"
+              onClick={() => setShowHistoryDrawer(false)}
+            />
+            <div className="relative w-80 max-w-[85vw] bg-white border-r border-slate-200 shadow-2xl flex flex-col z-40 animate-in slide-in-from-left duration-200">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+                <div className="flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-indigo-600" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {language === 'hi' ? 'चैट इतिहास एवं सत्र' : 'Conversation History'}
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setShowHistoryDrawer(false)}
+                  className="p-1 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3 border-b border-slate-100">
+                <button
+                  onClick={handleNewChat}
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-xs"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{language === 'hi' ? 'नया वार्तालाप शुरू करें' : 'Start New Conversation'}</span>
+                </button>
+              </div>
+
+              {/* List of Previous Sessions */}
+              <div className="flex-1 overflow-y-auto p-2 space-y-1">
+                {chatSessions.length === 0 ? (
+                  <div className="p-6 text-center text-slate-400 text-xs">
+                    {language === 'hi' ? 'कोई पूर्व सत्र नहीं मिला।' : 'No previous chat history found.'}
+                  </div>
+                ) : (
+                  chatSessions.map(session => {
+                    const isActive = session.id === currentSessionId;
+                    return (
+                      <button
+                        key={session.id}
+                        onClick={() => handleSelectPastSession(session)}
+                        className={`w-full text-left p-2.5 rounded-xl transition-all flex flex-col border ${
+                          isActive
+                            ? 'bg-indigo-50/80 border-indigo-200 text-indigo-900'
+                            : 'border-transparent hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-indigo-600' : 'text-slate-400'}`} />
+                          <span className="text-xs font-bold truncate flex-1">{session.title || 'Untitled Session'}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1 pl-5">
+                          <span>{session.model || 'Multi-Model'}</span>
+                          <span>{new Date(session.updatedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="p-3 border-t border-slate-100 text-[11px] text-slate-400 text-center bg-slate-50">
+                {language === 'hi' ? 'क्लाउड सिंक: Firestore डेटाबेस में सुरक्षित' : 'Sync: Secured in Cloud Database'}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Messages Stream Container */}
+        <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-6 space-y-5 max-w-4xl mx-auto w-full">
+          {/* Welcome Screen if no messages */}
+          {messages.length === 0 && (
+            <div className="text-center py-10 sm:py-16 px-4 animate-in fade-in zoom-in-95 duration-300">
+              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center mx-auto mb-4 shadow-lg shadow-indigo-100">
+                <Sparkles className="w-7 h-7" />
+              </div>
+
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                {language === 'hi' ? 'EduSphere AI व्यावसायिक शोध सहायक' : 'EduSphere AI Professional Research Assistant'}
+              </h2>
+              <p className="text-slate-500 text-xs sm:text-sm max-w-xl mx-auto mt-2 leading-relaxed">
+                {language === 'hi'
+                  ? `${currentModel.name} सक्रिय है। यह आपकी पिछली बातचीत को याद रखता है, चित्र बना सकता है और वॉइस इनपुट लेता है।`
+                  : `${currentModel.name} is active. Retains deep context of past chats, supports voice-to-text, and generates conceptual images.`}
+              </p>
+
+              {/* Starter Suggestions Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-8 max-w-2xl mx-auto text-left">
+                {starterSuggestions.map((s, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => handleSend(s.text)}
+                    className="p-3.5 rounded-2xl bg-white border border-slate-200 hover:border-indigo-400 hover:shadow-md transition-all group flex flex-col justify-between"
+                  >
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 mb-1">
+                      {s.label}
+                    </span>
+                    <span className="text-sm font-medium text-slate-700 group-hover:text-slate-900 leading-snug">
+                      {s.text}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Render Messages */}
+          {messages.map((msg, index) => {
+            const isUser = msg.role === 'user';
+            return (
+              <div
+                key={msg.id || index}
+                className={`flex gap-3 sm:gap-4 ${isUser ? 'justify-end' : 'justify-start'} animate-in fade-in duration-300`}
+              >
+                {/* AI Avatar */}
+                {!isUser && (
+                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-purple-600 text-white flex items-center justify-center shrink-0 shadow-xs mt-1">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                )}
+
+                <div className={`max-w-[88%] sm:max-w-[80%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+                  {/* Model & Time Meta */}
+                  <div className="flex items-center gap-2 mb-1 px-1">
+                    {!isUser && (
+                      <span className="text-[10px] font-extrabold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">
+                        {msg.model || currentModel.name}
+                      </span>
+                    )}
+                    <span className="text-[10px] text-slate-400">
+                      {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+
+                  {/* Bubble Container */}
+                  <div
+                    className={`rounded-2xl px-4 sm:px-5 py-3.5 shadow-xs ${
+                      isUser
+                        ? 'bg-indigo-600 text-white rounded-tr-none'
+                        : 'bg-white border border-slate-200/90 text-slate-800 rounded-tl-none'
+                    }`}
+                  >
+                    {/* User Attached Image Preview or Generated Image */}
+                    {msg.attachmentUrl && (
+                      <div className="mb-3 overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/50 max-w-sm group relative">
+                        <div 
+                          onClick={() => setActiveLightboxUrl(msg.attachmentUrl || null)}
+                          className="relative cursor-pointer overflow-hidden rounded-t-xl"
+                        >
+                          <img
+                            src={msg.attachmentUrl}
+                            alt="Visual attachment"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-auto max-h-80 object-cover group-hover:scale-102 transition-transform duration-300"
+                          />
+                          <div className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/30 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                            <span className="px-3 py-1.5 rounded-full bg-slate-900/80 text-white text-xs font-semibold backdrop-blur-xs flex items-center gap-1.5 shadow-lg">
+                              <Maximize2 className="w-3.5 h-3.5" />
+                              <span>{language === 'hi' ? 'बड़ा करके देखें' : 'Click to Expand'}</span>
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Quick Visual Toolbar */}
+                        <div className="p-1.5 bg-slate-100/80 flex items-center justify-between text-xs text-slate-600 border-t border-slate-200/60">
+                          <button
+                            onClick={() => setActiveLightboxUrl(msg.attachmentUrl || null)}
+                            className="p-1 px-2 rounded-md hover:bg-white hover:text-indigo-600 transition-colors flex items-center gap-1"
+                            title="Expand visual"
+                          >
+                            <Maximize2 className="w-3.5 h-3.5" />
+                            <span className="text-[11px] font-medium">{language === 'hi' ? 'विस्तार' : 'Expand'}</span>
+                          </button>
+
+                          <a
+                            href={msg.attachmentUrl}
+                            download="edusphere-visual.png"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-1 px-2 rounded-md hover:bg-white hover:text-indigo-600 transition-colors flex items-center gap-1"
+                            title="Download Image"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span className="text-[11px] font-medium">{language === 'hi' ? 'डाउनलोड' : 'Save'}</span>
+                          </a>
+
+                          {!isUser && (
+                            <button
+                              onClick={() => handleSend(language === 'hi' ? `इस आरेख और वैज्ञानिक विषय को विस्तार से समझाएं` : `Explain the scientific concept and mechanism in this visual in detail`)}
+                              className="p-1 px-2 rounded-md hover:bg-white hover:text-purple-600 transition-colors flex items-center gap-1 font-semibold text-purple-700"
+                              title="Explain Concept"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span className="text-[11px]">{language === 'hi' ? 'समझाएं' : 'Explain'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Content */}
+                    {msg.text ? (
+                      <RichText text={msg.text} isUser={isUser} />
+                    ) : (
+                      <div className="flex items-center gap-2 text-slate-400 py-1">
+                        <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                        <span className="text-sm font-medium">
+                          {language === 'hi' ? 'उत्तर तैयार हो रहा है...' : 'Synthesizing verified response...'}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Web Citations if search was active */}
+                    {msg.sources && msg.sources.length > 0 && (
+                      <div className="mt-3 pt-3 border-t border-slate-100">
+                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+                          <Globe className="w-3 h-3 text-indigo-600" />
+                          {language === 'hi' ? 'सत्यापित वेब स्रोत' : 'Verified Web Sources'}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {msg.sources.map((src, sIdx) => (
+                            <a
+                              key={sIdx}
+                              href={src.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-md transition-colors truncate max-w-[220px]"
+                            >
+                              {src.title || src.url}
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* AI Response Action Buttons */}
+                  {!isUser && msg.text && (
+                    <div className="flex items-center gap-2 mt-1.5 px-1">
+                      <button
+                        onClick={() => handleCopyMessage(msg.id, msg.text)}
+                        className="text-slate-400 hover:text-slate-700 p-1 rounded transition-colors text-xs flex items-center gap-1"
+                        title="Copy text"
+                      >
+                        {copiedId === msg.id ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span className="text-[11px]">{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
+                      </button>
+
+                      <button
+                        onClick={() => handleTTS(msg.id, msg.text)}
+                        className={`p-1 rounded transition-colors text-xs flex items-center gap-1 ${
+                          speakingId === msg.id ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+                        }`}
+                        title="Listen"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span className="text-[11px]">{speakingId === msg.id ? 'Speaking' : 'Listen'}</span>
+                      </button>
+
+                      <button
+                        onClick={() => handleRegenerate(index)}
+                        className="text-slate-400 hover:text-slate-700 p-1 rounded transition-colors text-xs flex items-center gap-1"
+                        title="Regenerate"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span className="text-[11px]">Retry</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* User Avatar */}
+                {isUser && (
+                  <div className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0 shadow-xs mt-1 text-xs font-bold">
+                    ME
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <div ref={messagesEndRef} />
+        </div>
+      </div>
+
+      {/* Floating Input Dock with Voice-to-Text and Attachments */}
+      <div className="flex-none p-3 sm:p-4 bg-white/95 border-t border-slate-200/80 z-20 backdrop-blur-sm">
+        <div className="max-w-3xl mx-auto">
+          {/* Active File Attachment Chip */}
+          {fileName && (
+            <div className="flex items-center gap-2 mb-2 p-2 bg-indigo-50/90 border border-indigo-200 rounded-xl max-w-fit animate-in fade-in">
+              <span className="text-xs font-bold text-indigo-900 truncate max-w-xs">{fileName}</span>
+              <button
+                onClick={clearAttachment}
+                className="p-1 text-indigo-500 hover:text-indigo-900 hover:bg-indigo-100 rounded-full transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Rounded Input Shell */}
+          <div className={`relative flex items-end gap-1.5 bg-white rounded-2xl border transition-all p-2 ${
+            isRecording 
+              ? 'border-rose-500 ring-2 ring-rose-100' 
+              : 'border-slate-300 focus-within:border-indigo-600 focus-within:ring-2 focus-within:ring-indigo-100 shadow-xs'
+          }`}>
+            
+            {/* Attachment Button */}
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileSelect}
+              accept="image/*"
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition-colors shrink-0"
+              title={language === 'hi' ? 'चित्र संलग्न करें' : 'Attach image for analysis'}
+            >
+              <Paperclip className="w-5 h-5" />
+            </button>
+
+            {/* Voice To Text Button */}
+            <button
+              type="button"
+              onClick={toggleVoiceRecording}
+              className={`p-2 rounded-xl transition-all shrink-0 ${
+                isRecording
+                  ? 'bg-rose-500 text-white animate-pulse shadow-md shadow-rose-200'
+                  : 'text-slate-400 hover:text-indigo-600 hover:bg-slate-100'
+              }`}
+              title={isRecording ? 'Listening... click to stop' : 'Voice to text input'}
+            >
+              {isRecording ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+            </button>
+
+            {/* Auto-expanding Textarea */}
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={
+                isRecording
+                  ? (language === 'hi' ? 'बोलिए, आवाज़ को टेक्स्ट में बदला जा रहा है...' : 'Listening to your voice...')
+                  : (language === 'hi'
+                    ? `${currentModel.name} से सवाल पूछें (पिछली चैट याद रखेगा)...`
+                    : `Message ${currentModel.name} (remembers last chats)...`)
+              }
+              rows={1}
+              className="flex-1 max-h-44 resize-none border-0 bg-transparent py-2.5 px-1 text-slate-900 placeholder:text-slate-400 focus:ring-0 text-[15px] leading-relaxed outline-none"
+            />
+
+            {/* Send Button */}
+            <button
+              type="button"
+              disabled={(!input.trim() && !fileBase64) || isLoading}
+              onClick={() => handleSend()}
+              className={`p-2.5 rounded-xl shrink-0 transition-all ${
+                (input.trim() || fileBase64) && !isLoading
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200 hover:bg-indigo-700 active:scale-95'
+                  : 'bg-slate-100 text-slate-300 cursor-not-allowed'
+              }`}
+            >
+              {isLoading ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <ArrowUp className="w-5 h-5" />
+              )}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-slate-400 px-2 mt-1.5">
+            <span>
+              {language === 'hi' ? 'मॉडल: ' : 'Model: '}
+              <strong className="text-slate-600 font-semibold">{currentModel.name}</strong> • 
+              <span className="ml-1 text-indigo-600 font-medium">{language === 'hi' ? 'इतिहास सुरक्षित' : 'Context-Aware'}</span>
+            </span>
+            <span className="hidden sm:inline">
+              {language === 'hi' ? 'Enter भेजें • Shift+Enter नई पंक्ति' : 'Enter to send • Shift+Enter for newline'}
+            </span>
+          </div>
+        </div>
+      </div>
 
       {/* Image Generation Modal */}
-      {showImageModal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-xl animate-in fade-in duration-300">
-            <div className="bg-white rounded-[2rem] sm:rounded-[4rem] w-full max-w-2xl p-6 sm:p-12 shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] relative border border-white max-h-[90vh] overflow-y-auto no-scrollbar">
-                <button onClick={() => setShowImageModal(false)} className="absolute top-6 sm:top-10 right-6 sm:right-10 p-2 sm:p-4 hover:bg-slate-100 rounded-full transition-colors text-slate-300">
-                    <X className="w-6 h-6 sm:w-8 sm:h-8" />
-                </button>
-                
-                <div className="mb-6 sm:mb-10 space-y-2 sm:space-y-4">
-                    <div className="bg-emerald-100 w-16 h-16 sm:w-20 sm:h-20 rounded-2xl sm:rounded-[2rem] flex items-center justify-center mb-4 sm:mb-6">
-                        <ImageIcon className="w-8 h-8 sm:w-10 sm:h-10 text-emerald-600" />
-                    </div>
-                    <h3 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">AI Image Studio 🎨</h3>
-                    <p className="text-slate-500 text-sm sm:text-lg font-medium leading-relaxed">Create diagrams, illustrations, or artistic representations of any topic instantly.</p>
-                </div>
-
-                <div className="space-y-6 sm:space-y-8">
-                    <div className="relative">
-                        <textarea 
-                            value={imagePrompt}
-                            onChange={(e) => setImagePrompt(e.target.value)}
-                            placeholder="e.g. A detailed scientific diagram..."
-                            className="w-full p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-slate-100 bg-slate-50 focus:bg-white focus:ring-8 focus:ring-emerald-50 outline-none h-32 sm:h-48 resize-none text-sm sm:text-lg leading-relaxed transition-all"
-                        />
-                    </div>
-
-                    <button 
-                        onClick={handleGenerateImage}
-                        disabled={!imagePrompt.trim() || isGeneratingImage}
-                        className="w-full bg-emerald-600 text-white py-4 sm:py-6 rounded-2xl sm:rounded-[2.5rem] font-black text-lg sm:text-xl flex items-center justify-center gap-3 sm:gap-4 hover:bg-emerald-700 transition-all shadow-2xl disabled:opacity-50 active:scale-95"
-                    >
-                        {isGeneratingImage ? <Loader2 className="w-6 h-6 sm:w-8 sm:h-8 animate-spin text-white" /> : <ImageIcon className="w-6 h-6 sm:w-8 sm:h-8 text-emerald-200" />}
-                        Generate Image
-                    </button>
-                </div>
+      {showImageGenModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <ImageIcon className="w-5 h-5 text-purple-600" />
+                <h3 className="font-bold text-slate-900 text-base">
+                  {language === 'hi' ? 'विज़ुअल स्टडी कार्ड जनरेटर (SVG)' : 'Visual Study Card Generator'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowImageGenModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
+
+            <div className="my-4 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
+                  {language === 'hi' ? 'चित्र का विवरण (Prompt)' : 'Visual Concept Prompt'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={imagePrompt}
+                  onChange={e => setImagePrompt(e.target.value)}
+                  placeholder={
+                    language === 'hi'
+                      ? 'उदा. "सौर मंडल में ग्रहों की परिक्रमा 3D आरेख" या "मानव हृदय की आंतरिक संरचना"...'
+                      : 'e.g. "Detailed scientific 3D schematic of DNA double helix replication", "Structure of Human Heart"...'
+                  }
+                  className="w-full p-3 text-sm border border-slate-300 rounded-xl focus:border-purple-600 focus:ring-1 focus:ring-purple-600 outline-none"
+                />
+              </div>
+
+              {/* Visual Style Selection */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                  {language === 'hi' ? 'शैलियों का चयन (Visual Style)' : 'Visual Style Archetype'}
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { id: 'diagram', label: language === 'hi' ? '📐 वैज्ञानिक आरेख' : '📐 Scientific Diagram' },
+                    { id: '3d-render', label: language === 'hi' ? '🧊 3D डिजिटल मॉडल' : '🧊 3D Digital Model' },
+                    { id: 'photorealistic', label: language === 'hi' ? '📸 यथार्थवादी फोटो' : '📸 Realistic Photo' },
+                    { id: 'artistic', label: language === 'hi' ? '🎨 कलात्मक चित्रण' : '🎨 Artistic Art' }
+                  ].map(s => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setImageStyle(s.id as any)}
+                      className={`text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                        imageStyle === s.id
+                          ? 'border-purple-600 bg-purple-50 text-purple-700 shadow-2xs font-bold'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Aspect Ratio Selector */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                  {language === 'hi' ? 'पहलू अनुपात (Aspect Ratio)' : 'Aspect Ratio'}
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: '1:1', label: '1:1 Square' },
+                    { id: '16:9', label: '16:9 Wide' },
+                    { id: '4:3', label: '4:3 Standard' }
+                  ].map(ar => (
+                    <button
+                      key={ar.id}
+                      type="button"
+                      onClick={() => setImageAspectRatio(ar.id as any)}
+                      className={`py-1.5 px-2 text-center rounded-lg text-xs font-semibold border transition-all ${
+                        imageAspectRatio === ar.id
+                          ? 'border-purple-600 bg-purple-50 text-purple-700 font-bold'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {ar.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Instant Prompt Ideas */}
+              <div>
+                <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block mb-1">
+                  {language === 'hi' ? 'सुझावित विषय (Quick Tap)' : 'Recommended Concepts'}
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {[
+                    language === 'hi' ? 'मानव डीएनए संरचना' : 'DNA double helix labeled',
+                    language === 'hi' ? 'सौर मंडल और उपग्रह' : 'Solar system orbits with planets',
+                    language === 'hi' ? 'मानव हृदय आरेख' : 'Human heart 4 chambers anatomy',
+                    language === 'hi' ? 'प्रकाश संश्लेषण प्रक्रिया' : 'Photosynthesis chloroplast cycle',
+                    language === 'hi' ? 'परमाणु संरचना' : 'Rutherford atomic structure model'
+                  ].map((chip, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setImagePrompt(chip)}
+                      className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 hover:bg-purple-100 hover:text-purple-700 transition-colors"
+                    >
+                      +{chip}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowImageGenModal(false)}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+              >
+                {language === 'hi' ? 'रद्द करें' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={!imagePrompt.trim() || isGeneratingImage}
+                onClick={() => handleGenerateImage()}
+                className={`px-4 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 transition-all ${
+                  imagePrompt.trim() && !isGeneratingImage
+                    ? 'bg-purple-600 hover:bg-purple-700 shadow-md shadow-purple-200'
+                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                }`}
+              >
+                {isGeneratingImage ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{language === 'hi' ? 'चित्र बन रहा है...' : 'Generating...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{language === 'hi' ? 'चित्र बनाएं' : 'Generate & Send'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
         </div>
       )}
-            </div>
-        ) : (
-            <div className="flex-1 overflow-y-auto w-full h-full p-4 md:p-8">
-                {activeTab === 'study-buddy' && <StudyBuddy />}
-                {activeTab === 'live-tutor' && <LiveTutor />}
-                {activeTab === 'documind' && <DocuMind />}
-                {activeTab === 'notebook-lm' && <NotebookLM />}
-                {activeTab === 'code-lab' && <CodeLab />}
-                {activeTab === 'lingua-sphere' && <LinguaSphere />}
-                {activeTab === 'audio-studio' && <AudioStudio />}
-            </div>
-        )}
 
-        {/* Bottom Nav for Mobile */}
-        <div className="md:hidden flex overflow-x-auto border-t border-slate-100 bg-white/80 backdrop-blur-xl p-2 gap-1 z-20 no-scrollbar shrink-0">
-            {tabs.map(tab => (
-                <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`flex flex-col items-center justify-center min-w-[64px] p-1.5 rounded-xl transition-all ${activeTab === tab.id ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200' : 'text-slate-400 hover:text-slate-600'}`}
+      {/* Fullscreen Image Lightbox Modal */}
+      {activeLightboxUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-150">
+          <div className="relative max-w-4xl w-full max-h-[90vh] flex flex-col items-center">
+            {/* Top Toolbar */}
+            <div className="w-full flex items-center justify-between pb-3 text-white">
+              <span className="text-xs font-semibold text-slate-300 flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-purple-400" />
+                {language === 'hi' ? 'उच्च-रिज़ॉल्यूशन शैक्षणिक दृश्य' : 'High-Resolution Educational Visual'}
+              </span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={activeLightboxUrl}
+                  download="edusphere-study-card.svg"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-1.5 text-xs font-semibold"
                 >
-                    <div className={`${activeTab === tab.id ? 'scale-110' : ''} transition-transform`}>
-                        {tab.icon}
-                    </div>
-                    <span className="text-[8px] font-black uppercase tracking-widest mt-1 text-center leading-tight">{tab.label.split(' ')[0]}</span>
+                  <Download className="w-4 h-4" />
+                  <span>{language === 'hi' ? 'डाउनलोड' : 'Save'}</span>
+                </a>
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(activeLightboxUrl || '');
+                    setChatNotice(language === 'hi' ? 'स्टडी कार्ड लिंक कॉपी हो गया!' : 'Study card link copied!');
+                  }}
+                  className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-1.5 text-xs font-semibold"
+                >
+                  <Copy className="w-4 h-4" />
+                  <span>{language === 'hi' ? 'लिंक कॉपी करें' : 'Copy URL'}</span>
                 </button>
-            ))}
+                <button
+                  onClick={() => setActiveLightboxUrl(null)}
+                  className="p-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Display Image */}
+            <div className="relative overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-2xl flex items-center justify-center">
+              <img
+                src={activeLightboxUrl}
+                alt="Enlarged educational visual"
+                referrerPolicy="no-referrer"
+                className="max-h-[78vh] w-auto max-w-full object-contain rounded-xl"
+              />
+            </div>
+          </div>
         </div>
-      </div>
+      )}
+
     </div>
   );
 };

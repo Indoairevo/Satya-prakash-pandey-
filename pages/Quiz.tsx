@@ -1,17 +1,37 @@
-
 import React, { useState, useEffect } from 'react';
 import { EducationLevel, Question, Subject } from '../types';
 import { SUBJECTS } from '../constants';
 import { fetchQuizQuestions, getQuizHint } from '../services/geminiService';
 import { dbService } from '../services/dbService';
 import { useAppContext } from '../App';
-import { Trophy, Brain, Zap, Sparkles, Clock, ArrowRight, CheckCircle2, XCircle, RefreshCw, Loader2 } from 'lucide-react';
+import { MathMarkdown } from '../components/MathMarkdown';
+import { AnswerFeedback } from '../components/AnswerFeedback';
+import {
+  Trophy,
+  Brain,
+  Zap,
+  Sparkles,
+  Clock,
+  ArrowRight,
+  ArrowLeft,
+  CheckCircle2,
+  XCircle,
+  RefreshCw,
+  Loader2,
+  BookOpen,
+  Lightbulb,
+  Layers,
+} from 'lucide-react';
 
 type QuizViewMode = 'quiz' | 'flashcards';
 type QuizState = 'intro' | 'subject_select' | 'level_select' | 'loading' | 'active' | 'result';
 
+const CLASS_LEVELS: EducationLevel[] = ['Class 10', 'Class 12', 'B.A', 'B.Tech', 'General Learner'];
+
 export const Quiz: React.FC = () => {
-  const { language, addXP } = useAppContext();
+  const { language, addXP, t } = useAppContext();
+  const isHindi = language === 'hi';
+
   const [gameState, setGameState] = useState<QuizState>('intro');
   const [viewMode, setViewMode] = useState<QuizViewMode>('quiz');
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
@@ -19,36 +39,62 @@ export const Quiz: React.FC = () => {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<number[]>([]);
-  const [timeLeft, setTimeLeft] = useState(20); 
-  const [shake, setShake] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(30);
   const [showHint, setShowHint] = useState(false);
   const [loadingHint, setLoadingHint] = useState(false);
   const [hintText, setHintText] = useState('');
-  const [isFlipped, setIsFlipped] = useState(false); // For flashcards
+  const [isFlipped, setIsFlipped] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [automatedQuizzes, setAutomatedQuizzes] = useState(dbService.getAutomatedQuizzes());
+
+  useEffect(() => {
+    const handleTick = () => {
+      setAutomatedQuizzes(dbService.getAutomatedQuizzes());
+    };
+    window.addEventListener('edusphere_automation_tick', handleTick);
+    return () => window.removeEventListener('edusphere_automation_tick', handleTick);
+  }, []);
 
   const isAnswered = userAnswers.length > currentQuestionIndex;
 
   useEffect(() => {
-    let timer: any;
+    let timer: ReturnType<typeof setInterval> | undefined;
     if (gameState === 'active' && viewMode === 'quiz' && timeLeft > 0 && !isAnswered) {
       timer = setInterval(() => setTimeLeft((prev) => prev - 1), 1000);
     } else if (timeLeft === 0 && gameState === 'active' && !isAnswered) {
-      handleAnswer(-1); // Auto-fail on timeout
+      handleAnswer(-1);
     }
-    return () => clearInterval(timer);
+    return () => {
+      if (timer) clearInterval(timer);
+    };
   }, [gameState, timeLeft, isAnswered, viewMode]);
+
+  const initQuiz = () => {
+    setCurrentQuestionIndex(0);
+    setUserAnswers([]);
+    setTimeLeft(30);
+    setShowHint(false);
+    setHintText('');
+    setIsFlipped(false);
+  };
 
   const handleSubjectSelect = (subject: Subject) => {
     setSelectedSubject(subject);
     setGameState('level_select');
   };
 
-  const loadQuestions = async (level: EducationLevel, forceNew = false) => {
-    if (!selectedSubject) return;
+  const loadQuestions = async (
+    level: EducationLevel,
+    forceNew = false,
+    overrideSubject?: Subject
+  ) => {
+    const subj = overrideSubject || selectedSubject;
+    if (!subj) return;
+    setSelectedSubject(subj);
     setSelectedLevel(level);
+    setErrorMsg(null);
 
-    // 1. Check Memory first
-    const saved = dbService.getLastQuiz(selectedSubject, level);
+    const saved = dbService.getLastQuiz(subj, level);
     if (saved.length > 0 && !forceNew) {
       setQuestions(saved);
       setGameState('active');
@@ -56,109 +102,216 @@ export const Quiz: React.FC = () => {
       return;
     }
 
-    // 2. Otherwise generate
     setGameState('loading');
-    const newQuestions = await fetchQuizQuestions(level, selectedSubject, language);
+    const newQuestions = await fetchQuizQuestions(level, subj, language);
     if (newQuestions.length > 0) {
-      dbService.saveLastQuiz(selectedSubject, level, newQuestions);
+      dbService.saveLastQuiz(subj, level, newQuestions);
       setQuestions(newQuestions);
       setGameState('active');
       initQuiz();
     } else {
       setGameState('subject_select');
-      alert("Offline questions unavailable for this combination. Please try another.");
+      setErrorMsg(
+        isHindi
+          ? 'इस विषय के लिए प्रश्न अभी उपलब्ध नहीं हैं। कृपया कोई अन्य विषय या कक्षा चुनें।'
+          : 'Questions are temporarily unavailable for this combination. Please try another subject or class.'
+      );
     }
-  };
-
-  const initQuiz = () => {
-    setCurrentQuestionIndex(0);
-    setUserAnswers([]);
-    setTimeLeft(20);
-    setShowHint(false);
-    setIsFlipped(false);
   };
 
   const handleAnswer = (optionIndex: number) => {
     if (isAnswered) return;
-    
-    const correct = questions[currentQuestionIndex].correctAnswer;
-    if (optionIndex !== correct && optionIndex !== -1) {
-      setShake(true);
-      setTimeout(() => setShake(false), 500);
-    }
-
-    const newAnswers = [...userAnswers, optionIndex];
-    setUserAnswers(newAnswers);
+    setUserAnswers((prev) => [...prev, optionIndex]);
   };
 
   const handleNext = () => {
     if (currentQuestionIndex < questions.length - 1) {
-      setCurrentQuestionIndex(prev => prev + 1);
-      setTimeLeft(20);
+      setCurrentQuestionIndex((prev) => prev + 1);
+      setTimeLeft(30);
       setShowHint(false);
+      setHintText('');
       setIsFlipped(false);
     } else {
       setGameState('result');
-      const score = userAnswers.filter((a, i) => a === questions[i].correctAnswer).length;
-      addXP(score * 25);
+      if (viewMode === 'flashcards') {
+        addXP(questions.length * 10);
+      } else {
+        const score = userAnswers.filter((a, i) => a === questions[i]?.correctAnswer).length;
+        addXP(score * 25);
+      }
     }
   };
 
   const getHint = async () => {
     if (loadingHint) return;
     setLoadingHint(true);
-    const h = await getQuizHint(questions[currentQuestionIndex].question, language);
-    setHintText(h);
-    setShowHint(true);
-    setLoadingHint(false);
+    try {
+      const h = await getQuizHint(questions[currentQuestionIndex].question, language);
+      setHintText(h);
+      setShowHint(true);
+    } finally {
+      setLoadingHint(false);
+    }
   };
 
+  // 1. COMPACT INTRO / EMPTY STATE (fits cleanly on 360px mobile without scroll!)
   if (gameState === 'intro') {
     return (
-      <div className="max-w-3xl mx-auto py-12 text-center animate-in zoom-in duration-500">
-        <div className="bg-white p-16 rounded-[4rem] shadow-2xl border border-slate-100 relative overflow-hidden group">
-          <div className="absolute top-0 left-0 w-full h-3 bg-gradient-to-r from-orange-500 via-pink-500 to-purple-500"></div>
-          <div className="absolute -right-20 -top-20 w-64 h-64 bg-orange-50 rounded-full blur-3xl opacity-50 group-hover:scale-150 transition-transform duration-700 pointer-events-none" />
-          
-          <div className="relative z-10">
-            <div className="w-32 h-32 bg-gradient-to-br from-orange-100 to-pink-100 rounded-[3rem] flex items-center justify-center mx-auto mb-8 shadow-inner">
-                <Trophy className="w-16 h-16 text-orange-500" />
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div className="bg-white p-6 sm:p-8 rounded-2xl border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-6">
+          <div className="flex items-start gap-4">
+            <div
+              className="w-12 h-12 rounded-xl bg-ink text-white flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <Trophy className="w-6 h-6" />
             </div>
-            <h2 className="text-5xl font-black text-slate-900 mb-6 tracking-tighter">Quiz Hub</h2>
-            <p className="text-slate-500 mb-12 font-medium text-xl max-w-lg mx-auto leading-relaxed">Challenge your mind with AI-generated tests or master concepts via interactive Flashcards.</p>
-            
-            <div className="flex flex-col sm:flex-row gap-6 justify-center">
-                <button onClick={() => { setViewMode('quiz'); setGameState('subject_select'); }} className="bg-slate-900 text-white px-10 py-5 rounded-[2rem] font-black shadow-2xl shadow-slate-900/20 hover:bg-indigo-600 transition-all flex items-center justify-center gap-3 text-lg active:scale-95 group/btn">
-                    <Zap className="w-6 h-6 text-yellow-400 group-hover/btn:animate-pulse" /> Start Quiz
-                </button>
-                <button onClick={() => { setViewMode('flashcards'); setGameState('subject_select'); }} className="bg-white text-slate-900 border-2 border-slate-200 px-10 py-5 rounded-[2rem] font-black hover:border-pink-500 hover:text-pink-600 transition-all flex items-center justify-center gap-3 text-lg active:scale-95">
-                    <Brain className="w-6 h-6" /> Flashcards
-                </button>
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-semibold text-ink tracking-[-0.025em]">
+                {t.quizTitle}
+              </h1>
+              <p className="text-sm sm:text-[15px] text-slate-600 mt-1">{t.quizSubtitle}</p>
             </div>
           </div>
+
+          <div className="p-5 rounded-2xl bg-paper border border-black/[0.06] space-y-4">
+            <div>
+              <h2 className="text-base font-semibold text-ink">{t.quizEmptyTitle}</h2>
+              <p className="text-sm text-slate-600 mt-1">{t.quizEmptySub}</p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('quiz');
+                  setGameState('subject_select');
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded-xl bg-ink text-white font-semibold text-sm hover:bg-black transition-colors"
+              >
+                <Zap className="w-4 h-4" aria-hidden="true" />
+                <span>{t.quizStartBtn}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('quiz');
+                  loadQuestions('Class 10', false, 'Physics');
+                }}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded-xl bg-white border border-black/12 text-ink font-semibold text-sm hover:bg-black/[0.03] transition-colors"
+              >
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
+                <span>{t.quizEmptyCta}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('flashcards');
+                  setGameState('subject_select');
+                }}
+                className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-xl bg-white border border-black/12 text-ink font-semibold text-sm hover:bg-black/[0.03] transition-colors"
+              >
+                <Layers className="w-4 h-4" aria-hidden="true" />
+                <span>{t.navFlashcards}</span>
+              </button>
+            </div>
+          </div>
+
+          {automatedQuizzes.length > 0 && (
+            <div className="pt-4 border-t border-black/[0.06] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-ink">
+                  {isHindi ? 'तुरंत अभ्यास क्विज़' : 'Quick Ready Quizzes'}
+                </h2>
+                <span className="text-xs font-medium text-slate-600">
+                  {isHindi ? '5-मिनट अभ्यास' : '5-min practice'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {automatedQuizzes.slice(0, 4).map((aq) => (
+                  <button
+                    key={aq.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSubject(aq.subject as any);
+                      setSelectedLevel(aq.level as any);
+                      setQuestions(aq.questions);
+                      setViewMode('quiz');
+                      setGameState('active');
+                      initQuiz();
+                    }}
+                    className="p-4 bg-paper hover:bg-white border border-black/[0.08] hover:border-black/25 rounded-xl text-left transition-colors flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-ink truncate">{aq.subject}</div>
+                      <div className="text-xs text-slate-600 mt-0.5">
+                        {aq.level} · {aq.questions.length} {isHindi ? 'प्रश्न' : 'Questions'}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-600 shrink-0" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
+  // 2. SUBJECT SELECT
   if (gameState === 'subject_select') {
     return (
-      <div className="max-w-5xl mx-auto py-8 animate-in slide-in-from-bottom-8 duration-500">
-        <div className="text-center mb-12">
-            <h2 className="text-4xl font-black text-slate-900 tracking-tighter mb-4">Select Subject</h2>
-            <p className="text-slate-500 font-medium">Choose your battlefield</p>
+      <div className="max-w-4xl mx-auto space-y-6">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold text-ink tracking-[-0.02em]">
+              {t.quizSubjectLabel}
+            </h1>
+            <p className="text-sm text-slate-600 mt-0.5">
+              {isHindi ? 'अभ्यास के लिए अपना विषय चुनें' : 'Pick a subject to start practicing'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setGameState('intro')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-black/12 text-xs font-semibold text-ink hover:bg-black/[0.03]"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{t.back}</span>
+          </button>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-          {SUBJECTS.map(s => (
-            <button 
-                key={s} 
-                onClick={() => handleSubjectSelect(s)} 
-                className="bg-white p-8 rounded-[2.5rem] border-2 border-slate-100 hover:border-indigo-500 hover:shadow-2xl hover:-translate-y-2 transition-all font-black text-slate-800 text-sm uppercase tracking-widest flex flex-col items-center gap-4 group"
+
+        {errorMsg && (
+          <div
+            role="alert"
+            className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-medium flex items-center justify-between gap-3"
+          >
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              onClick={() => setErrorMsg(null)}
+              className="text-xs font-semibold underline shrink-0"
             >
-              <div className="w-16 h-16 rounded-full bg-slate-50 flex items-center justify-center text-2xl group-hover:bg-indigo-50 group-hover:scale-110 transition-all">
-                  📚
+              {t.close}
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          {SUBJECTS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => handleSubjectSelect(s)}
+              className="bg-white p-5 rounded-2xl border border-black/[0.08] hover:border-ink transition-colors text-left flex flex-col gap-3 min-h-[108px] justify-between"
+            >
+              <div
+                className="w-9 h-9 rounded-xl bg-paper border border-black/[0.06] flex items-center justify-center text-ink"
+                aria-hidden="true"
+              >
+                <BookOpen className="w-4 h-4" />
               </div>
-              {s}
+              <span className="font-semibold text-sm text-ink">{s}</span>
             </button>
           ))}
         </div>
@@ -166,106 +319,149 @@ export const Quiz: React.FC = () => {
     );
   }
 
+  // 3. LEVEL SELECT
   if (gameState === 'level_select') {
     return (
-      <div className="max-w-3xl mx-auto py-12 animate-in fade-in duration-500">
-        <div className="bg-white p-12 rounded-[3.5rem] shadow-2xl border border-slate-100 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-50 rounded-full blur-3xl opacity-50 pointer-events-none" />
-          <div className="relative z-10">
-              <h2 className="text-3xl font-black mb-10 text-slate-900 tracking-tighter">
-                  Choose Level for <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-purple-600">{selectedSubject}</span>
-              </h2>
-              <div className="grid gap-4">
-                {['Class 10', 'Class 12', 'B.A', 'B.Tech', 'General Learner'].map(lvl => (
-                  <button 
-                    key={lvl} 
-                    onClick={() => loadQuestions(lvl as EducationLevel)} 
-                    className="p-6 text-left bg-slate-50 rounded-[2rem] border-2 border-transparent hover:border-indigo-500 hover:bg-white hover:shadow-xl transition-all font-black text-lg text-slate-700 flex justify-between items-center group"
-                  >
-                    {lvl} 
-                    <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center shadow-sm group-hover:bg-indigo-600 group-hover:text-white transition-colors">
-                        <ArrowRight className="w-5 h-5" />
-                    </div>
-                  </button>
-                ))}
-              </div>
+      <div className="max-w-2xl mx-auto">
+        <div className="bg-white p-6 sm:p-8 rounded-2xl border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-6">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-slate-600">{selectedSubject}</p>
+              <h1 className="text-xl sm:text-2xl font-semibold text-ink tracking-[-0.02em] mt-0.5">
+                {isHindi ? 'अपनी कक्षा / स्तर चुनें' : 'Select Class / Level'}
+              </h1>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGameState('subject_select')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-paper border border-black/10 text-xs font-semibold text-ink hover:bg-black/[0.05]"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.back}</span>
+            </button>
+          </div>
+
+          <div className="grid gap-2.5">
+            {CLASS_LEVELS.map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => loadQuestions(lvl)}
+                className="p-4 text-left bg-paper hover:bg-white rounded-xl border border-black/[0.08] hover:border-ink transition-colors font-semibold text-base text-ink flex justify-between items-center min-h-[56px]"
+              >
+                <span>{lvl}</span>
+                <ArrowRight className="w-4 h-4 text-slate-600" aria-hidden="true" />
+              </button>
+            ))}
           </div>
         </div>
       </div>
     );
   }
 
+  // 4. LOADING
   if (gameState === 'loading') {
     return (
-      <div className="flex flex-col items-center justify-center py-32 text-center animate-in zoom-in duration-500">
-        <div className="relative mb-8">
-            <div className="w-32 h-32 bg-indigo-100 rounded-full animate-ping absolute top-0 left-0 opacity-50" />
-            <div className="w-32 h-32 bg-white rounded-full shadow-2xl flex items-center justify-center relative z-10 border border-indigo-50">
-                <Zap className="w-16 h-16 text-indigo-600 animate-pulse" />
-            </div>
-        </div>
-        <h3 className="text-3xl font-black mt-4 text-slate-900 tracking-tighter mb-2">Consulting the Knowledge Base...</h3>
-        <p className="text-slate-400 font-bold uppercase tracking-widest text-xs">Generating custom questions</p>
+      <div className="flex flex-col items-center justify-center py-20 text-center" role="status">
+        <Loader2 className="w-10 h-10 text-ink animate-spin mb-4" aria-hidden="true" />
+        <h2 className="text-lg font-semibold text-ink">{t.quizGenerating}</h2>
+        <p className="text-sm text-slate-600 mt-1">
+          {selectedSubject} · {selectedLevel}
+        </p>
       </div>
     );
   }
 
-  if (gameState === 'active') {
+  // 5. ACTIVE QUIZ OR FLASHCARDS
+  if (gameState === 'active' && questions[currentQuestionIndex]) {
     const q = questions[currentQuestionIndex];
     const progress = ((currentQuestionIndex + (isAnswered ? 1 : 0)) / questions.length) * 100;
 
     if (viewMode === 'flashcards') {
       return (
-        <div className="max-w-3xl mx-auto py-12 animate-in slide-in-from-bottom-8 duration-500">
-          <div className="flex justify-between items-center mb-8 px-6">
-             <span className="font-black text-slate-400 text-xs tracking-widest uppercase bg-white px-4 py-2 rounded-full shadow-sm border border-slate-100">
-                 Card {currentQuestionIndex + 1} of {questions.length}
-             </span>
-             <button onClick={() => setGameState('intro')} className="text-indigo-600 font-black text-sm uppercase tracking-widest hover:text-indigo-800 transition-colors">Exit</button>
-          </div>
-          
-          <div 
-            onClick={() => setIsFlipped(!isFlipped)}
-            className={`cursor-pointer min-h-[450px] perspective-1000 relative transition-transform duration-700 transform-style-3d ${isFlipped ? 'rotate-y-180' : ''}`}
-          >
-            {/* Front */}
-            <div className={`absolute inset-0 backface-hidden bg-white rounded-[4rem] shadow-2xl border border-slate-100 p-16 flex flex-col items-center justify-center text-center group`}>
-               <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-50 rounded-full blur-3xl opacity-50 group-hover:scale-110 transition-transform duration-700 pointer-events-none" />
-               <div className="relative z-10">
-                   <div className="text-indigo-400 text-xs font-black uppercase tracking-[0.3em] mb-8 flex items-center justify-center gap-2">
-                       <Brain className="w-4 h-4" /> Question
-                   </div>
-                   <h3 className="text-3xl md:text-4xl font-black text-slate-900 leading-tight">{q.question}</h3>
-                   <div className="mt-16 inline-flex items-center gap-2 text-indigo-500 font-bold animate-pulse text-sm bg-indigo-50 px-6 py-3 rounded-full">
-                       Click to reveal answer <RefreshCw className="w-4 h-4" />
-                   </div>
-               </div>
-            </div>
-            
-            {/* Back */}
-            <div className={`absolute inset-0 backface-hidden rotate-y-180 bg-gradient-to-br from-indigo-600 to-purple-700 text-white rounded-[4rem] shadow-2xl p-16 flex flex-col items-center justify-center text-center`}>
-               <div className="text-indigo-200 text-xs font-black uppercase tracking-[0.3em] mb-8 flex items-center justify-center gap-2">
-                   <Sparkles className="w-4 h-4" /> Correct Answer
-               </div>
-               <h3 className="text-4xl md:text-5xl font-black mb-8 leading-tight">{q.options[q.correctAnswer]}</h3>
-               <div className="p-6 bg-white/10 rounded-[2rem] backdrop-blur-sm border border-white/10">
-                   <p className="text-indigo-50 font-medium text-lg leading-relaxed">{q.rationale}</p>
-               </div>
-            </div>
+        <div className="max-w-2xl mx-auto space-y-5">
+          <div className="flex justify-between items-center">
+            <span className="text-xs font-semibold text-slate-700 bg-white px-3.5 py-2 rounded-xl border border-black/[0.08]">
+              {isHindi
+                ? `कार्ड ${currentQuestionIndex + 1} / ${questions.length}`
+                : `Card ${currentQuestionIndex + 1} of ${questions.length}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setGameState('intro')}
+              className="text-xs font-semibold text-slate-700 hover:text-ink px-3.5 py-2 rounded-xl bg-white border border-black/[0.08]"
+            >
+              {t.close}
+            </button>
           </div>
 
-          <div className="flex gap-6 mt-12">
-            <button 
-              onClick={() => { setCurrentQuestionIndex(prev => Math.max(0, prev - 1)); setIsFlipped(false); }}
-              className="flex-1 bg-white border-2 border-slate-200 p-6 rounded-[2rem] font-black text-slate-600 hover:border-indigo-500 hover:text-indigo-600 transition-all text-lg active:scale-95"
+          <button
+            type="button"
+            onClick={() => setIsFlipped((prev) => !prev)}
+            className={`w-full min-h-[300px] sm:min-h-[340px] rounded-2xl p-6 sm:p-10 border text-left flex flex-col justify-between transition-colors ${
+              isFlipped
+                ? 'bg-ink text-white border-ink'
+                : 'bg-white text-ink border-black/[0.08] hover:border-black/25'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full">
+              <span
+                className={`text-xs font-semibold uppercase tracking-wider ${
+                  isFlipped ? 'text-zinc-300' : 'text-slate-600'
+                }`}
+              >
+                {isFlipped ? t.flashAnswer : t.flashQuestion}
+              </span>
+              <RefreshCw
+                className={`w-4 h-4 ${isFlipped ? 'text-zinc-300' : 'text-slate-600'}`}
+                aria-hidden="true"
+              />
+            </div>
+
+            <div className="my-6">
+              {isFlipped ? (
+                <div className="space-y-4">
+                  <div className="text-xl sm:text-2xl font-semibold text-white">
+                    <MathMarkdown
+                      content={q.options[q.correctAnswer] || ''}
+                      className="text-white [&_p]:text-white [&_li]:text-zinc-200"
+                    />
+                  </div>
+                  <div className="p-4 rounded-xl bg-white/10 border border-white/10 text-sm text-zinc-200">
+                    <MathMarkdown
+                      content={q.rationale || ''}
+                      className="text-zinc-100 [&_p]:text-zinc-100"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <MathMarkdown content={q.question} className="text-lg sm:text-xl font-semibold text-ink" />
+              )}
+            </div>
+
+            <span className={`text-xs font-medium ${isFlipped ? 'text-zinc-300' : 'text-slate-600'}`}>
+              {t.flashTapFlip}
+            </span>
+          </button>
+
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentQuestionIndex((prev) => Math.max(0, prev - 1));
+                setIsFlipped(false);
+              }}
+              disabled={currentQuestionIndex === 0}
+              className="flex-1 bg-white border border-black/12 py-3.5 min-h-[48px] rounded-xl font-semibold text-sm text-ink hover:bg-black/[0.03] disabled:opacity-40"
             >
-              Previous
+              {t.flashPrev}
             </button>
-            <button 
+            <button
+              type="button"
               onClick={handleNext}
-              className="flex-1 bg-slate-900 text-white p-6 rounded-[2rem] font-black hover:bg-indigo-600 transition-all text-lg shadow-xl active:scale-95"
+              className="flex-1 bg-ink text-white py-3.5 min-h-[48px] rounded-xl font-semibold text-sm hover:bg-black"
             >
-              {currentQuestionIndex === questions.length - 1 ? 'Finish Study' : 'Next Card'}
+              {currentQuestionIndex === questions.length - 1 ? t.quizFinish : t.flashNext}
             </button>
           </div>
         </div>
@@ -273,148 +469,221 @@ export const Quiz: React.FC = () => {
     }
 
     return (
-      <div className={`max-w-4xl mx-auto py-8 ${shake ? 'animate-shake' : ''} animate-in slide-in-from-bottom-8 duration-500`}>
-        {/* Header */}
-        <div className="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100 mb-8 space-y-6 relative overflow-hidden">
-           <div className="absolute top-0 left-0 w-full h-1 bg-slate-100">
-              <div className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-500" style={{ width: `${progress}%` }}></div>
-           </div>
-           <div className="flex justify-between items-center">
-              <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-indigo-50 rounded-2xl flex items-center justify-center text-indigo-600 font-black text-lg">
-                      {currentQuestionIndex + 1}
-                  </div>
-                  <span className="font-black text-xs text-slate-400 tracking-[0.3em] uppercase">
-                      of {questions.length} Questions
-                  </span>
-              </div>
-              <div className={`flex items-center gap-2 px-4 py-2 rounded-full font-black text-sm tracking-widest uppercase ${timeLeft < 10 ? 'bg-rose-100 text-rose-600 animate-pulse' : 'bg-slate-50 text-slate-500'}`}>
-                  <Clock className="w-4 h-4" /> {timeLeft}s
-              </div>
-           </div>
+      <div className="max-w-3xl mx-auto space-y-5">
+        {/* Progress & Timer Header */}
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-black/[0.08] space-y-3">
+          <div className="flex justify-between items-center gap-3">
+            <span className="text-sm font-semibold text-ink">
+              {isHindi
+                ? `प्रश्न ${currentQuestionIndex + 1} / ${questions.length}`
+                : `Question ${currentQuestionIndex + 1} of ${questions.length}`}
+            </span>
+            <div
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border ${
+                timeLeft < 10
+                  ? 'bg-red-50 border-red-200 text-red-800'
+                  : 'bg-paper border-black/[0.08] text-slate-700'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{timeLeft}s</span>
+            </div>
+          </div>
+          <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-ink transition-all duration-300"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
         </div>
 
         {/* Question Card */}
-        <div className="bg-white p-10 md:p-14 rounded-[3.5rem] shadow-2xl border border-slate-100 relative overflow-hidden">
-           <div className="absolute -right-20 -top-20 w-64 h-64 bg-indigo-50 rounded-full blur-3xl opacity-50 pointer-events-none" />
-           
-           <h3 className="text-3xl md:text-4xl font-black mb-12 leading-tight text-slate-900 relative z-10">{q.question}</h3>
-           
-           <div className="grid gap-4 relative z-10">
-             {q.options.map((opt, idx) => {
-               let style = "bg-slate-50 border-slate-100 hover:border-indigo-500 hover:bg-white hover:shadow-lg text-slate-700";
-               let icon = null;
-               
-               if (isAnswered) {
-                 if (idx === q.correctAnswer) {
-                     style = "bg-emerald-50 border-emerald-500 text-emerald-800 shadow-lg shadow-emerald-100 z-10 scale-[1.02]";
-                     icon = <CheckCircle2 className="w-6 h-6 text-emerald-500" />;
-                 }
-                 else if (idx === userAnswers[currentQuestionIndex]) {
-                     style = "bg-rose-50 border-rose-500 text-rose-800 shadow-lg shadow-rose-100";
-                     icon = <XCircle className="w-6 h-6 text-rose-500" />;
-                 }
-                 else style = "opacity-40 grayscale bg-slate-50 border-slate-100";
-               }
-               
-               return (
-                 <button 
-                   key={idx} 
-                   onClick={() => handleAnswer(idx)} 
-                   disabled={isAnswered} 
-                   className={`p-6 md:p-8 rounded-[2rem] border-2 text-left font-bold text-lg transition-all duration-300 flex justify-between items-center group ${style}`}
-                 >
-                   <span>{opt}</span>
-                   {icon ? icon : (
-                       <div className="w-6 h-6 rounded-full border-2 border-slate-200 group-hover:border-indigo-400 transition-colors" />
-                   )}
-                 </button>
-               );
-             })}
-           </div>
+        <div className="bg-white p-5 sm:p-7 rounded-2xl border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-6">
+          <div className="text-lg sm:text-xl font-semibold text-ink leading-snug">
+            <MathMarkdown content={q.question} className="text-lg sm:text-xl font-semibold text-ink" />
+          </div>
 
-           {isAnswered && (
-             <div className="mt-12 animate-in fade-in slide-in-from-bottom-4 duration-500 relative z-10">
-                <div className="bg-gradient-to-br from-indigo-50 to-purple-50 p-8 rounded-[2.5rem] border border-indigo-100 mb-8">
-                   <h4 className="text-xs font-black text-indigo-400 uppercase tracking-widest mb-3 flex items-center gap-2">
-                       <Brain className="w-4 h-4" /> AI Explanation
-                   </h4>
-                   <p className="text-indigo-900 font-medium text-lg leading-relaxed">
-                       {q.rationale}
-                   </p>
-                </div>
-                <button onClick={handleNext} className="w-full bg-slate-900 text-white py-6 rounded-[2.5rem] font-black text-xl shadow-2xl hover:bg-indigo-600 flex justify-center items-center gap-3 transition-all active:scale-95">
-                   {currentQuestionIndex < questions.length - 1 ? 'Next Question' : 'View Final Results'} <ArrowRight className="w-6 h-6" />
+          <div className="grid gap-2.5">
+            {q.options.map((opt, idx) => {
+              let style =
+                'bg-paper border-black/[0.08] hover:border-ink hover:bg-white text-ink';
+              let icon = null;
+
+              if (isAnswered) {
+                if (idx === q.correctAnswer) {
+                  style = 'bg-emerald-50 border-emerald-600 text-emerald-950';
+                  icon = <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" aria-hidden="true" />;
+                } else if (idx === userAnswers[currentQuestionIndex]) {
+                  style = 'bg-red-50 border-red-500 text-red-900';
+                  icon = <XCircle className="w-5 h-5 text-red-700 shrink-0" aria-hidden="true" />;
+                } else {
+                  style = 'opacity-55 bg-paper border-black/[0.06] text-slate-600';
+                }
+              }
+
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleAnswer(idx)}
+                  disabled={isAnswered}
+                  className={`p-4 rounded-xl border text-left font-medium text-base transition-colors flex justify-between items-center gap-3 min-h-[52px] ${style}`}
+                >
+                  <div className="flex-1">
+                    <MathMarkdown content={opt} className="text-sm sm:text-base" />
+                  </div>
+                  {icon}
                 </button>
-             </div>
-           )}
+              );
+            })}
+          </div>
 
-           {!isAnswered && (
-             <button onClick={getHint} disabled={loadingHint} className="mt-10 text-xs font-black text-indigo-500 uppercase tracking-[0.2em] hover:text-indigo-700 transition-colors mx-auto flex items-center justify-center gap-2 relative z-10">
-                {loadingHint ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                {loadingHint ? 'Consulting AI...' : 'Need a hint?'}
-             </button>
-           )}
-           {showHint && !isAnswered && (
-               <div className="mt-6 p-6 bg-yellow-50 border border-yellow-100 rounded-[2rem] text-sm font-bold text-yellow-800 text-center animate-in zoom-in relative z-10">
-                   💡 {hintText}
-               </div>
-           )}
+          {!isAnswered && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={getHint}
+                disabled={loadingHint}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-ink px-3 py-2 rounded-lg bg-paper border border-black/[0.08]"
+              >
+                {loadingHint ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Lightbulb className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {loadingHint
+                    ? t.loading
+                    : isHindi
+                    ? 'संकेत (Hint) देखें'
+                    : 'Show Hint'}
+                </span>
+              </button>
+              {showHint && (
+                <div className="mt-3 p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-950">
+                  <MathMarkdown content={hintText} className="text-sm text-amber-950" />
+                </div>
+              )}
+            </div>
+          )}
+
+          {isAnswered && (
+            <div className="space-y-4 pt-2 border-t border-black/[0.06]">
+              <div className="p-4 sm:p-5 rounded-xl bg-paper border border-black/[0.08]">
+                <h3 className="text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                  <Brain className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t.quizExplanation}</span>
+                </h3>
+                <MathMarkdown content={q.rationale} className="text-sm text-slate-800" />
+                <AnswerFeedback
+                  feature="quiz"
+                  messageId={`quiz_${selectedSubject}_${currentQuestionIndex}`}
+                  language={language}
+                  context={{ questionSnippet: q.question }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleNext}
+                className="w-full bg-ink text-white py-3.5 min-h-[48px] rounded-xl font-semibold text-sm hover:bg-black flex justify-center items-center gap-2 transition-colors"
+              >
+                <span>
+                  {currentQuestionIndex < questions.length - 1 ? t.quizNext : t.quizFinish}
+                </span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
-
-        <style>{`
-          .perspective-1000 { perspective: 1000px; }
-          .transform-style-3d { transform-style: preserve-3d; }
-          .backface-hidden { backface-visibility: hidden; }
-          .rotate-y-180 { transform: rotateY(180deg); }
-          @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
-          .animate-shake { animation: shake 0.4s ease-in-out; }
-        `}</style>
       </div>
     );
   }
 
+  // 6. RESULT
   if (gameState === 'result') {
-    const score = userAnswers.filter((a, i) => a === questions[i].correctAnswer).length;
-    const percentage = (score / questions.length) * 100;
-    
+    const score = userAnswers.filter((a, i) => a === questions[i]?.correctAnswer).length;
+    const percentage = questions.length > 0 ? Math.round((score / questions.length) * 100) : 0;
+
     return (
-      <div className="max-w-2xl mx-auto py-12 text-center animate-in zoom-in duration-700">
-         <div className="bg-white p-16 rounded-[4rem] shadow-2xl border border-slate-100 relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-full h-full pointer-events-none">
-                {percentage >= 80 && (
-                    <>
-                        <div className="absolute top-10 left-10 text-4xl animate-bounce" style={{ animationDelay: '0ms' }}>🎊</div>
-                        <div className="absolute top-20 right-20 text-4xl animate-bounce" style={{ animationDelay: '200ms' }}>🎉</div>
-                        <div className="absolute bottom-20 left-20 text-4xl animate-bounce" style={{ animationDelay: '400ms' }}>✨</div>
-                    </>
-                )}
-            </div>
-            
-            <div className="relative z-10">
-                <div className="text-8xl mb-8">{percentage >= 80 ? '👑' : percentage >= 50 ? '🔥' : '📚'}</div>
-                <h2 className="text-4xl font-black mb-4 text-slate-900 tracking-tighter">Quiz Complete!</h2>
-                <p className="text-slate-500 font-medium text-lg mb-8">
-                    {percentage >= 80 ? 'Outstanding performance! You are a master.' : percentage >= 50 ? 'Good job! Keep practicing to reach the top.' : 'Every expert was once a beginner. Keep learning!'}
-                </p>
-                
-                <div className="bg-slate-50 p-10 rounded-[3rem] mb-10 border border-slate-100">
-                    <div className="text-xs font-black text-slate-400 uppercase tracking-[0.3em] mb-4">Final Score</div>
-                    <div className="text-8xl font-black text-indigo-600 tracking-tighter">
-                        {score} <span className="text-4xl text-slate-300">/ {questions.length}</span>
-                    </div>
-                </div>
-                
-                <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                   <button onClick={() => setGameState('intro')} className="bg-slate-900 text-white px-8 py-5 rounded-[2rem] font-black shadow-xl hover:bg-slate-800 transition-all text-lg active:scale-95">
-                       Return to Hub
-                   </button>
-                   <button onClick={() => loadQuestions(selectedLevel!, true)} className="bg-white border-2 border-slate-200 text-slate-800 px-8 py-5 rounded-[2rem] font-black hover:border-indigo-500 hover:text-indigo-600 transition-all text-lg active:scale-95 flex items-center justify-center gap-2">
-                       <RefreshCw className="w-5 h-5" /> Try Another
-                   </button>
-                </div>
-            </div>
-         </div>
+      <div className="max-w-xl mx-auto">
+        <div className="bg-white p-6 sm:p-8 rounded-2xl border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.04)] text-center space-y-6">
+          <div
+            className="w-14 h-14 rounded-2xl bg-ink text-white flex items-center justify-center mx-auto"
+            aria-hidden="true"
+          >
+            <Trophy className="w-7 h-7" />
+          </div>
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-semibold text-ink tracking-[-0.025em]">
+              {viewMode === 'flashcards'
+                ? isHindi
+                  ? 'फ्लैशकार्ड रिवीज़न पूरा हुआ!'
+                  : 'Flashcards Revision Complete!'
+                : t.quizScoreTitle}
+            </h1>
+            <p className="text-sm text-slate-600 mt-1.5">
+              {viewMode === 'flashcards'
+                ? isHindi
+                  ? `आपने सभी ${questions.length} कार्ड्स का दोहराव पूरा किया (+${questions.length * 10} XP)।`
+                  : `You reviewed all ${questions.length} cards and earned +${questions.length * 10} XP.`
+                : isHindi
+                ? percentage >= 80
+                  ? 'शानदार प्रदर्शन! आपकी तैयारी मज़बूत है।'
+                  : 'अच्छा प्रयास! नियमित अभ्यास से स्कोर और बढ़ेगा।'
+                : percentage >= 80
+                ? 'Strong performance! Your chapter fundamentals are solid.'
+                : 'Good practice! Review the explanations and try one more round.'}
+            </p>
+          </div>
+
+          <div className="p-6 rounded-2xl bg-paper border border-black/[0.06]">
+            <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
+              {viewMode === 'flashcards'
+                ? t.flashMastered
+                : isHindi
+                ? 'आपका स्कोर'
+                : 'Final Score'}
+            </p>
+            <p className="text-4xl font-semibold text-ink tabular-nums mt-2">
+              {viewMode === 'flashcards' ? (
+                `${questions.length}`
+              ) : (
+                <>
+                  {score}{' '}
+                  <span className="text-xl text-slate-600 font-normal">/ {questions.length}</span>
+                </>
+              )}
+            </p>
+            {viewMode === 'quiz' && (
+              <p className="text-xs font-medium text-slate-600 mt-1">{percentage}% {t.accuracy}</p>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
+              onClick={() => setGameState('intro')}
+              className="flex-1 bg-ink text-white px-5 py-3.5 min-h-[48px] rounded-xl font-semibold text-sm hover:bg-black transition-colors"
+            >
+              {isHindi ? 'क्विज़ हब पर लौटें' : 'Back to Quiz Hub'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedLevel) {
+                  setViewMode('quiz');
+                  loadQuestions(selectedLevel, true);
+                } else {
+                  setGameState('subject_select');
+                }
+              }}
+              className="flex-1 bg-white border border-black/12 text-ink px-5 py-3.5 min-h-[48px] rounded-xl font-semibold text-sm hover:bg-black/[0.03] inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
+              <span>{t.quizRetry}</span>
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

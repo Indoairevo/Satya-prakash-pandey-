@@ -1,20 +1,30 @@
-
 import React, { useState, useEffect, useRef } from 'react';
 import { BookOpen, Plus, FileText, Globe, CheckCircle2, MessageSquare, Sparkles, Trash2, Loader2, Info, ChevronRight, Book, HelpCircle, Layout, Send } from 'lucide-react';
 import { useAppContext } from '../App';
 import { LMSource, LMGuide, ChatMessage } from '../types';
 import { getGroundedChatResponse, generateNotebookGuide } from '../services/geminiService';
+import {
+    scopedStorageKey,
+    safeGetStorageItem,
+    safeSetStorageItem,
+} from '../utils/safeStorage';
+
+function isSourceArray(val: unknown): val is LMSource[] {
+    return Array.isArray(val);
+}
 
 export const NotebookLM: React.FC = () => {
-    const { language } = useAppContext();
-    const [sources, setSources] = useState<LMSource[]>(() => {
-        const saved = localStorage.getItem('edu_lm_sources');
-        return saved ? JSON.parse(saved) : [];
-    });
+    const { user, language } = useAppContext();
+    const sourcesStorageKey = scopedStorageKey('edu_lm_sources', user?.id);
+
+    const [sources, setSources] = useState<LMSource[]>(() =>
+        safeGetStorageItem<LMSource[]>(sourcesStorageKey, [], isSourceArray)
+    );
     
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
+    const [notice, setNotice] = useState<string | null>(null);
     const [showSourceModal, setShowSourceModal] = useState(false);
     const [newSourceType, setNewSourceType] = useState<'text' | 'url'>('text');
     const [newSourceTitle, setNewSourceTitle] = useState('');
@@ -26,9 +36,20 @@ export const NotebookLM: React.FC = () => {
 
     const messagesEndRef = useRef<HTMLDivElement>(null);
 
+    // Reset & rehydrate sources whenever active user account changes
     useEffect(() => {
-        localStorage.setItem('edu_lm_sources', JSON.stringify(sources));
-    }, [sources]);
+        setSources(safeGetStorageItem<LMSource[]>(sourcesStorageKey, [], isSourceArray));
+        setMessages([]);
+        setGuide(null);
+        setShowGuide(false);
+        setNotice(null);
+    }, [sourcesStorageKey]);
+
+    useEffect(() => {
+        if (user?.id) {
+            safeSetStorageItem(sourcesStorageKey, sources);
+        }
+    }, [sources, sourcesStorageKey, user?.id]);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -48,6 +69,7 @@ export const NotebookLM: React.FC = () => {
         setNewSourceTitle('');
         setNewSourceContent('');
         setShowSourceModal(false);
+        setNotice(null);
     };
 
     const toggleSource = (id: string) => {
@@ -65,10 +87,11 @@ export const NotebookLM: React.FC = () => {
 
         const activeSources = sources.filter(s => s.selected);
         if (activeSources.length === 0) {
-            alert("Please select at least one source to chat.");
+            setNotice(language === 'hi' ? 'चैट करने के लिए कम से कम एक स्रोत चुनें।' : 'Please select at least one source to chat.');
             return;
         }
 
+        setNotice(null);
         const userMsg: ChatMessage = { id: Date.now().toString() + Math.random().toString(36).substring(7), role: 'user', text: finalInput, timestamp: new Date() };
         setMessages(prev => [...prev, userMsg]);
         if (!customInput) setInput('');
@@ -78,8 +101,8 @@ export const NotebookLM: React.FC = () => {
             const aiResponse = await getGroundedChatResponse(finalInput, sources, language);
             const aiMsg: ChatMessage = { id: Date.now().toString() + Math.random().toString(36).substring(7), role: 'ai', text: aiResponse, timestamp: new Date() };
             setMessages(prev => [...prev, aiMsg]);
-        } catch (error) {
-            console.error(error);
+        } catch (error: any) {
+            setNotice(error?.message || (language === 'hi' ? 'उत्तर प्राप्त करने में समस्या आई। कृपया पुनः प्रयास करें।' : 'Failed to get grounded answer. Please try again.'));
         } finally {
             setLoading(false);
         }
@@ -94,8 +117,8 @@ export const NotebookLM: React.FC = () => {
         try {
             const result = await generateNotebookGuide(sources, language);
             setGuide(result);
-        } catch (error) {
-            console.error(error);
+        } catch (error: any) {
+            setNotice(error?.message || 'Failed to generate notebook guide.');
         } finally {
             setLoadingGuide(false);
         }
@@ -103,6 +126,12 @@ export const NotebookLM: React.FC = () => {
 
     return (
         <div className="flex h-[calc(100vh-140px)] bg-slate-50 rounded-[2.5rem] overflow-hidden border border-slate-200 shadow-2xl relative font-sans">
+            {notice && (
+                <div role="alert" className="absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-red-50 border border-red-200 text-red-800 px-4 py-2 rounded-xl text-xs font-semibold shadow-sm flex items-center gap-2">
+                    <span>{notice}</span>
+                    <button type="button" onClick={() => setNotice(null)} className="underline">OK</button>
+                </div>
+            )}
             
             {/* Left Sidebar: Sources */}
             <aside className="w-80 bg-white border-r border-slate-100 flex flex-col z-10">
