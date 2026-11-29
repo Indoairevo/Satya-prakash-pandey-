@@ -10,6 +10,7 @@ import {
 import {
   canClaimOrderForFulfillment,
   computeNextSubscriptionExpiry,
+  normalizeAdminSubscriptionGrant,
   atomicConsumeInMemoryQuota,
   computeBoundedXpAward,
   buildVisualStudyCardSvg,
@@ -126,6 +127,17 @@ test('payment expiry: stacks legitimate renewals on active same-tier plan and st
 
   const upgraded = computeNextSubscriptionExpiry('plus', activeExpiry, 'pro', 30, now);
   assert.equal(upgraded, now + 30 * dayMs);
+});
+
+test('admin subscription grants normalize email and reject invalid plan or duration', () => {
+  assert.deepEqual(normalizeAdminSubscriptionGrant(' Student@Gmail.com ', 'PRO', 90), {
+    email: 'student@gmail.com',
+    plan: 'pro',
+    durationDays: 90,
+  });
+  assert.equal(normalizeAdminSubscriptionGrant('not-an-email', 'plus', 30), null);
+  assert.equal(normalizeAdminSubscriptionGrant('student@example.com', 'free', 30), null);
+  assert.equal(normalizeAdminSubscriptionGrant('student@example.com', 'plus', 31), null);
 });
 
 test('quota guard: strictly enforces daily limit without over-allocation', () => {

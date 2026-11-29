@@ -23,7 +23,9 @@ import {
   ShieldCheck,
   UserCheck,
   Lock,
-  Layers
+  Layers,
+  Mail,
+  CreditCard,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { User } from '../types';
@@ -32,7 +34,7 @@ import { ADMIN_LAB_FEATURES, AdminCategory } from '../config/featureBuckets';
 
 export const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
-  const [adminTab, setAdminTab] = useState<'roster' | 'labs'>('roster');
+  const [adminTab, setAdminTab] = useState<'roster' | 'subscriptions' | 'labs'>('roster');
   const [labFilter, setLabFilter] = useState<'all' | AdminCategory>('all');
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,6 +55,12 @@ export const AdminDashboard: React.FC = () => {
     educationLevel: 'Class 10',
     points: 100
   });
+  const [subscriptionGrant, setSubscriptionGrant] = useState({
+    email: '',
+    planId: 'plus' as 'plus' | 'pro',
+    durationDays: 30,
+  });
+  const [isGrantingSubscription, setIsGrantingSubscription] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionNotice, setActionNotice] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
@@ -140,6 +148,37 @@ export const AdminDashboard: React.FC = () => {
       setActionNotice({ message: 'Network error creating student', type: 'error' });
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleGrantSubscription = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsGrantingSubscription(true);
+    try {
+      const res = await authFetch('/api/admin/subscriptions/grant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(subscriptionGrant),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionNotice({
+          message: data.error || 'Could not grant the subscription.',
+          type: 'error',
+        });
+        return;
+      }
+
+      const planName = data.plan === 'pro' ? 'EduSphere Pro' : 'EduSphere Plus';
+      setActionNotice({
+        message: `${planName} for ${data.durationDays} days will activate automatically for ${data.email} when they sign in.`,
+        type: 'success',
+      });
+      setSubscriptionGrant((prev) => ({ ...prev, email: '' }));
+    } catch {
+      setActionNotice({ message: 'Network error while granting the subscription.', type: 'error' });
+    } finally {
+      setIsGrantingSubscription(false);
     }
   };
 
@@ -384,6 +423,18 @@ export const AdminDashboard: React.FC = () => {
               <Layers className="w-3.5 h-3.5" />
               <span>Admin-Only &amp; Roadmap Labs ({ADMIN_LAB_FEATURES.length})</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab('subscriptions')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                adminTab === 'subscriptions'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Subscription Access</span>
+            </button>
           </div>
 
           {adminTab === 'labs' && (
@@ -412,6 +463,103 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
         </div>
+
+        {adminTab === 'subscriptions' && (
+          <section className="max-w-3xl rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-7 space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-950 text-indigo-300 border border-indigo-800/60 flex items-center justify-center shrink-0">
+                <Mail className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-white">Grant a subscription by email</h2>
+                <p className="text-sm text-slate-400 mt-1">
+                  The selected plan activates automatically when the matching verified email signs in.
+                  If they are already signed in, it applies on their next app request.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleGrantSubscription} className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="subscription-grant-email"
+                  className="block text-xs font-semibold text-slate-300 mb-1.5"
+                >
+                  Student email
+                </label>
+                <input
+                  id="subscription-grant-email"
+                  type="email"
+                  required
+                  maxLength={254}
+                  autoComplete="email"
+                  placeholder="student@gmail.com"
+                  value={subscriptionGrant.email}
+                  onChange={(e) =>
+                    setSubscriptionGrant((prev) => ({ ...prev, email: e.target.value }))
+                  }
+                  className="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="subscription-grant-plan"
+                  className="block text-xs font-semibold text-slate-300 mb-1.5"
+                >
+                  Plan
+                </label>
+                <select
+                  id="subscription-grant-plan"
+                  value={subscriptionGrant.planId}
+                  onChange={(e) =>
+                    setSubscriptionGrant((prev) => ({
+                      ...prev,
+                      planId: e.target.value as 'plus' | 'pro',
+                    }))
+                  }
+                  className="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="plus">EduSphere Plus</option>
+                  <option value="pro">EduSphere Pro</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="subscription-grant-duration"
+                  className="block text-xs font-semibold text-slate-300 mb-1.5"
+                >
+                  Duration
+                </label>
+                <select
+                  id="subscription-grant-duration"
+                  value={subscriptionGrant.durationDays}
+                  onChange={(e) =>
+                    setSubscriptionGrant((prev) => ({
+                      ...prev,
+                      durationDays: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-indigo-500"
+                >
+                  <option value={30}>30 days</option>
+                  <option value={90}>90 days</option>
+                  <option value={365}>365 days</option>
+                </select>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isGrantingSubscription}
+                className="sm:col-span-2 inline-flex items-center justify-center gap-2 min-h-[46px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-sm font-bold text-white transition-colors"
+              >
+                <CreditCard className="w-4 h-4" />
+                {isGrantingSubscription ? 'Saving grant...' : 'Grant subscription'}
+              </button>
+            </form>
+          </section>
+        )}
 
         {/* Admin-Only & Coming Soon Internal Labs Launcher */}
         {adminTab === 'labs' && (
