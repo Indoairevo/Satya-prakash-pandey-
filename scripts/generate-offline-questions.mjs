@@ -122,13 +122,17 @@ const now = new Date();
 const seed = now.toISOString().replace(/\D/g, '').slice(0, 12);
 const subjectsList = Object.keys(subjects);
 let added = 0;
-for (let i = 0; i < subjectsList.length && added < 20; i++) {
+const MAX_PER_RUN = 20;
+const normalize = (value) => String(value).trim().toLowerCase().replace(/\\s+/g, ' ');
+const existingQuestionTexts = new Set(Object.values(existing).flat().map((q) => normalize(q?.question || '')));
+for (let i = 0; i < subjectsList.length && added < MAX_PER_RUN; i++) {
   const subject = subjectsList[(Number(seed.slice(-2)) + i) % subjectsList.length];
   const pool = subjects[subject];
   const template = pool[(Number(seed.slice(-4)) + i) % pool.length];
   const id = `auto-${seed}-${subject.toLowerCase().replace(/[^a-z0-9]+/g,'-')}-${i}`;
   const already = Object.values(existing).flat().some((q) => q && q.id === id);
-  if (already) continue;
+  const questionText = normalize(template[0]);
+  if (already || existingQuestionTexts.has(questionText)) continue;
   if (!existing[subject]) existing[subject] = [];
   existing[subject].push({
     id,
@@ -138,6 +142,7 @@ for (let i = 0; i < subjectsList.length && added < 20; i++) {
     rationale: template[3],
     level: subject === 'Pedagogy' ? 'B.Ed' : subject === 'Sociology' ? 'B.A' : 'Class 10'
   });
+  existingQuestionTexts.add(questionText);
   added++;
 }
 
